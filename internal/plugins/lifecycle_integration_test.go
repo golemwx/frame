@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,7 +49,130 @@ func TestLifecycleRPC(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = record.client.Close() })
 		if record.descriptor != nil || manager.plugins[id] != nil {
-			t.Fatal("open 应只返回新连接，不登记 Manager 记录或读取 Descriptor")
+			t.Fatal("open 应只返回新连接，不登记 Manager 记录或另存 SDK 已缓存的 Descriptor")
+		}
+	})
+
+	t.Run("启动占位与初始化后的真实记录可见", func(t *testing.T) {
+		manager, _ := newLifecycleTestManager(t, binary, id, &Config{Config: map[string]any{"token": "starting"}})
+		metadataEntered := make(chan struct{})
+		metadataRelease := make(chan struct{})
+		validationEntered := make(chan struct{}, 1)
+		validationRelease := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			switch request.URL.Path {
+			case "/metadata":
+				close(metadataEntered)
+				select {
+				case <-metadataRelease:
+				case <-request.Context().Done():
+				}
+			case "/validate":
+				select {
+				case validationEntered <- struct{}{}:
+				default:
+				}
+				select {
+				case <-validationRelease:
+				case <-request.Context().Done():
+				}
+			default:
+				http.NotFound(writer, request)
+			}
+		}))
+		defer server.Close()
+		t.Setenv("GOLEM_LIFECYCLE_PROBE_URL", server.URL)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		done := make(chan struct{})
+		var startErr error
+		go func() {
+			startErr = manager.Start(ctx)
+			close(done)
+		}()
+		// 断言失败时也先取消并等待启动结束，再让 Manager 清理连接
+		defer func() {
+			cancel()
+			<-done
+		}()
+
+		select {
+		case <-metadataEntered:
+		case <-ctx.Done():
+			t.Fatal("插件未进入描述准备阶段")
+		}
+		info, err := manager.Info(id)
+		if err != nil || info.State != StateStarting || info.Metadata != nil || info.LastOperation != "start" {
+			t.Fatalf("建连期间应能查询 Starting 占位: %+v, %v", info, err)
+		}
+		manager.mu.RLock()
+		placeholder := manager.plugins[id]
+		placeholderDisconnected := placeholder.client == nil
+		manager.mu.RUnlock()
+		if !placeholderDisconnected || len(manager.List()) != 1 {
+			t.Fatal("Starting 占位不应提前持有连接，也不能从管理列表中消失")
+		}
+		if _, found := manager.LookupCommand("life-inspect"); found {
+			t.Fatal("Starting 占位不能提供命令")
+		}
+		close(metadataRelease)
+
+		select {
+		case <-validationEntered:
+		case <-ctx.Done():
+			t.Fatal("插件未进入初始化后的配置预检")
+		}
+		info, err = manager.Info(id)
+		if err != nil || info.State != StateStarting || info.Metadata == nil ||
+			info.Metadata.GetID() != id || info.LastOperation != "start" {
+			t.Fatalf("初始化后的记录应保留 Starting 并公开实际描述: %+v, %v", info, err)
+		}
+		manager.mu.RLock()
+		connected := manager.plugins[id]
+		replaced := connected != placeholder && connected.client != nil
+		manager.mu.RUnlock()
+		if !replaced {
+			t.Fatal("初始化后的配置预检必须使用替换占位的新连接记录")
+		}
+		if _, found := manager.LookupCommand("life-inspect"); found {
+			t.Fatal("准备阶段不能提前开放命令路由")
+		}
+		close(validationRelease)
+		select {
+		case <-done:
+		case <-ctx.Done():
+			t.Fatal("解除屏障后启动未完成")
+		}
+		info, err = manager.Info(id)
+		if startErr != nil || err != nil || info.State != StateEnabled {
+			t.Fatalf("准备完成后应正常启用: %+v, start=%v info=%v", info, startErr, err)
+		}
+		route, found := manager.LookupCommand("life-inspect")
+		if !found || route.plugin != connected || route.plugin == placeholder {
+			t.Fatal("启用路由必须绑定真实连接记录，而不是 Starting 占位")
+		}
+	})
+
+	t.Run("初始化失败不接受候选配置", func(t *testing.T) {
+		accepted := &Config{Config: map[string]any{"token": "accepted"}}
+		manager, _ := newLifecycleTestManager(t, binary, id, accepted)
+		record, err := manager.open(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = record.client.Close() })
+		// 已关闭的真实 SDK Client 在 Initialize 时拒绝，Describe 仍可读取固定缓存
+		if err := record.client.Close(); err != nil {
+			t.Fatal(err)
+		}
+		manager.configs[id] = accepted
+		candidate := &Config{Config: map[string]any{"token": "candidate"}}
+		phase, configurationError, err := manager.preparePlugin(t.Context(), id, record, candidate)
+		if phase != "initialize" || configurationError || status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("初始化失败应归入 initialize 而非配置错误: phase=%q config=%v err=%v", phase, configurationError, err)
+		}
+		if record.descriptor.GetMetadata().GetID() != id || manager.configs[id] != accepted || record.savedNotApplied {
+			t.Fatal("初始化失败应已核对描述，但不能接受或标记候选配置")
 		}
 	})
 
@@ -177,6 +302,56 @@ func TestLifecycleRPC(t *testing.T) {
 		}
 		if _, found := manager.LookupCommand("life-inspect"); found {
 			t.Fatal("启用失败的插件不能保留命令占有")
+		}
+	})
+
+	t.Run("配置应用失败保留已接受候选并关闭连接", func(t *testing.T) {
+		manager, _ := newLifecycleTestManager(t, binary, id, &Config{Config: map[string]any{
+			"token": "accepted", "fail_load": true,
+		}})
+		if err := manager.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		candidate := &Config{Config: map[string]any{"token": "candidate"}}
+		if err := manager.writeConfig(map[string]*Config{id: candidate}); err != nil {
+			t.Fatal(err)
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			if request.URL.Path != "/validate" {
+				return
+			}
+			// 以 Frame 的接受边界区分预检和应用，不按 SDK 内部校验次数制造失败
+			manager.mu.RLock()
+			accepted := manager.configs[id].Config["token"] == "candidate"
+			manager.mu.RUnlock()
+			if accepted {
+				http.Error(writer, "reject", http.StatusBadRequest)
+			}
+		}))
+		defer server.Close()
+		t.Setenv("GOLEM_LIFECYCLE_PROBE_URL", server.URL)
+		info, err := manager.Load(t.Context(), id)
+		if status.Code(err) != codes.InvalidArgument || info.State != StateAwaitingConfig ||
+			info.LastError != "apply-config: InvalidArgument" || info.LastOperation != "load" || !info.ConfigSavedButNotApplied {
+			t.Fatalf("应用失败应保留阶段诊断和待应用标记: %+v, %v", info, err)
+		}
+		if strings.Contains(err.Error(), "secret") || strings.Contains(info.LastError, "secret") {
+			t.Fatal("应用失败不能暴露插件的原始配置校验错误")
+		}
+		if manager.configs[id].Config["token"] != "candidate" || manager.plugins[id].client != nil {
+			t.Fatal("预检成功后的应用失败不能回滚已接受候选，也不能留下连接")
+		}
+		if _, found := manager.LookupCommand("life-inspect"); found {
+			t.Fatal("应用失败不能提供命令路由")
+		}
+		configs, err := manager.readConfig()
+		if err != nil || configs[id].Config["token"] != "candidate" {
+			t.Fatalf("应用失败不能改写磁盘候选配置: %v", err)
+		}
+		t.Setenv("GOLEM_LIFECYCLE_PROBE_URL", "")
+		info, err = manager.Load(t.Context(), id)
+		if err != nil || info.State != StateEnabled || info.ConfigSavedButNotApplied || info.LastError != "" {
+			t.Fatalf("恢复校验后应能重新加载并清除失败标记: %+v, %v", info, err)
 		}
 	})
 

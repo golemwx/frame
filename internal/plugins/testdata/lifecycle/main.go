@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
+	"time"
 
 	messagebusiness "github.com/golemwx/sdk/business/message"
 	"github.com/golemwx/sdk/plugin"
@@ -28,6 +30,11 @@ type settings struct {
 	FailEnable bool   `toml:"fail_enable"`               // 是否使启用回调失败
 }
 
+// Validate 通过测试进程的同步屏障控制预检及应用阶段的业务校验结果
+func (config *settings) Validate() error {
+	return probe("validate")
+}
+
 // fixture 使用真实配置句柄和反向消息能力回报生命周期
 type fixture struct {
 	Config                  *plugin.Config[settings] // SDK 管理的业务配置
@@ -36,6 +43,9 @@ type fixture struct {
 
 // Metadata 返回由测试构建注入的精确身份
 func (instance *fixture) Metadata() *plugintype.Metadata {
+	if err := probe("metadata"); err != nil {
+		panic(err)
+	}
 	return &plugintype.Metadata{ID: fixtureID}
 }
 
@@ -111,6 +121,24 @@ func (command *inspectCommand) Run(ctx context.Context, instance *fixture) error
 	content := fmt.Sprintf("inspect:%s:%d", instance.Config.Snapshot.Token, instance.Config.Snapshot.Count)
 	_, err := instance.Send(ctx, &messagetype.Message{Content: content})
 	return err
+}
+
+// probe 仅在测试显式提供地址时同步通知宿主，不依赖 SDK 内部校验调用次数
+func probe(phase string) error {
+	address := os.Getenv("GOLEM_LIFECYCLE_PROBE_URL")
+	if address == "" {
+		return nil
+	}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{}}
+	response, err := client.Get(address + "/" + phase)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return status.Error(codes.InvalidArgument, "secret-lifecycle-validation-value")
+	}
+	return nil
 }
 
 // main 构造真实 SDK 配置并启动测试插件

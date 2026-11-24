@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/golemwx/frame/internal/cache"
@@ -29,17 +30,39 @@ func TestRouteQueries(t *testing.T) {
 			},
 		}}
 	}
+	manager.plugins["observer-only"] = &plugin{state: StateEnabled, descriptor: &plugintype.Descriptor{
+		Metadata:      &plugintype.Metadata{ID: "observer-only", Priority: 9},
+		Subscriptions: []*plugintype.Subscription{{Mode: plugintype.SubscribeModeObserver, Topic: topic.MessageText}},
+	}}
+	manager.plugins["consumer-only"] = &plugin{state: StateEnabled, descriptor: &plugintype.Descriptor{
+		Metadata:      &plugintype.Metadata{ID: "consumer-only", Priority: 9},
+		Subscriptions: []*plugintype.Subscription{{Mode: plugintype.SubscribeModeConsumer, Topic: topic.MessageText}},
+	}}
 	manager.plugins["paused"].state = StateApplying
 	zero, first, next := int32(0), int32(-1), false
 	manager.configs["alpha"] = &Config{Priority: &zero, Next: &next}
 	manager.configs["zeta"] = &Config{Priority: &first}
-	for _, routes := range [][]Route{manager.Observers(topic.MessageText), manager.Consumers(topic.MessageText)} {
-		if len(routes) != 4 || routes[0].ID != "zeta" || routes[1].ID != "alpha" || routes[2].ID != "beta" || routes[3].ID != "gamma" {
+	observerRoutes := manager.Observers(topic.MessageText)
+	consumerRoutes := manager.Consumers(topic.MessageText)
+	for _, routes := range [][]Route{observerRoutes, consumerRoutes} {
+		if len(routes) < 4 || routes[0].ID != "zeta" || routes[1].ID != "alpha" || routes[2].ID != "beta" || routes[3].ID != "gamma" {
 			t.Fatalf("路由排序或去重错误: %+v", routes)
 		}
 		if routes[1].Priority != 0 || routes[1].Next || !routes[2].Next || routes[2].Priority != 5 {
 			t.Fatalf("有效策略错误: %+v", routes)
 		}
+	}
+	observerIDs := make([]string, len(observerRoutes))
+	for index, route := range observerRoutes {
+		observerIDs[index] = route.ID
+	}
+	consumerIDs := make([]string, len(consumerRoutes))
+	for index, route := range consumerRoutes {
+		consumerIDs[index] = route.ID
+	}
+	if !slices.Equal(observerIDs, []string{"zeta", "alpha", "beta", "gamma", "observer-only"}) ||
+		!slices.Equal(consumerIDs, []string{"zeta", "alpha", "beta", "gamma", "consumer-only"}) {
+		t.Fatalf("共用路由构建器混淆订阅模式或返回重复项: observers=%v consumers=%v", observerIDs, consumerIDs)
 	}
 	if len(manager.Consumers(topic.MessageImage)) != 0 || len(manager.Consumers("message::text-extra")) != 0 ||
 		len(manager.Observers("messages::text")) != 0 || len(manager.Observers("")) != 0 {
@@ -53,6 +76,73 @@ func TestRouteQueries(t *testing.T) {
 	manager.closing = true
 	if len(manager.Observers(topic.MessageText)) != 0 || len(manager.Consumers(topic.MessageText)) != 0 {
 		t.Fatal("关闭后不应继续返回路由")
+	}
+}
+
+// TestActualSenderUsername 验证发言者解析在名单与命令授权之间保持一致
+func TestActualSenderUsername(t *testing.T) {
+	tests := []struct {
+		name     string               // 场景名称
+		message  *messagetype.Message // 输入消息
+		expected string               // 预期的实际发言者 username
+	}{
+		{
+			name:     "空消息",
+			expected: "",
+		},
+		{
+			name:     "私聊使用发送者",
+			message:  &messagetype.Message{Sender: &contacttype.Contact{Username: "alice"}},
+			expected: "alice",
+		},
+		{
+			name: "群消息使用成员",
+			message: &messagetype.Message{
+				Sender: &contacttype.Contact{Username: "room@chatroom", Type: contacttype.TypeChatroom},
+				Member: &chatroomtype.Member{Username: "alice"},
+			},
+			expected: "alice",
+		},
+		{
+			name: "群消息缺少成员时返回未知发言者",
+			message: &messagetype.Message{
+				Sender: &contacttype.Contact{Username: "room@chatroom"},
+			},
+			expected: "",
+		},
+		{
+			name: "入站消息有成员资料时使用成员",
+			message: &messagetype.Message{
+				Sender: &contacttype.Contact{Username: "sender"},
+				Member: &chatroomtype.Member{Username: "member"},
+			},
+			expected: "member",
+		},
+		{
+			name: "出站群消息无法确认成员",
+			message: &messagetype.Message{
+				Sender: &contacttype.Contact{Username: "room@chatroom", Type: contacttype.TypeChatroom},
+				Member: &chatroomtype.Member{Username: "member"}, Direction: messagetype.DirectionOutbound,
+			},
+			expected: "",
+		},
+		{
+			name: "出站私聊使用实际发送者",
+			message: &messagetype.Message{
+				Sender:   &contacttype.Contact{Username: "sender"},
+				Receiver: &contacttype.Contact{Username: "receiver"},
+				Member:   &chatroomtype.Member{Username: "member"}, Direction: messagetype.DirectionOutbound,
+			},
+			expected: "sender",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if actual := actualSenderUsername(test.message); actual != test.expected {
+				t.Fatalf("actualSenderUsername() = %q，期望 %q", actual, test.expected)
+			}
+		})
 	}
 }
 

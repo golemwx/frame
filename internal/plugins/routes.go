@@ -114,60 +114,42 @@ func (route Route) Command(ctx context.Context, invocation *commandtype.Invocati
 		return "", status.Error(codes.PermissionDenied, "消息发言者不符合插件名单策略")
 	}
 
-	message := invocation.GetMessage()
+	// 仅修改本次调用副本，不能将调用方填写的 Owner 当作授权事实
+	trusted := proto.CloneOf(invocation)
+	trusted.Owner = owner != "" && actualSenderUsername(invocation.GetMessage()) == owner
+	return client.Command(ctx, trusted)
+}
+
+// actualSenderUsername 按消息方向和群资料返回可确认的实际发言者
+func actualSenderUsername(message *messagetype.Message) string {
+	if message == nil {
+		return ""
+	}
+
 	sender := message.GetSender()
 	username := sender.GetUsername()
 	group := sender.GetType() == contacttype.TypeChatroom || sender.GetChatroom() != nil || strings.HasSuffix(username, "@chatroom")
 	if message.GetDirection() != messagetype.DirectionOutbound && (group || message.GetMember() != nil) {
-		username = message.GetMember().GetUsername()
-	} else if group {
-		username = ""
+		return message.GetMember().GetUsername()
 	}
-	// 仅修改本次调用副本，不能将调用方填写的 Owner 当作授权事实
-	trusted := proto.CloneOf(invocation)
-	trusted.Owner = owner != "" && username == owner
-	return client.Command(ctx, trusted)
+	if group {
+		return ""
+	}
+	return username
 }
 
 // Observers 返回按有效优先级和 ID 排序的观察路由
 func (manager *Manager) Observers(name string) []Route {
-	manager.mu.RLock()
-	defer manager.mu.RUnlock()
-
-	routes := make([]Route, 0)
-	if manager.closing {
-		return routes
-	}
-	for id, record := range manager.plugins {
-		if record.state != StateEnabled {
-			continue
-		}
-		for _, subscription := range record.descriptor.GetSubscriptions() {
-			if subscription.GetMode() != plugintype.SubscribeModeObserver || !topic.Match(subscription.GetTopic(), name) {
-				continue
-			}
-			metadata := record.descriptor.GetMetadata()
-			route := Route{ID: id, Priority: metadata.GetPriority(), Next: metadata.GetNext(), manager: manager, plugin: record}
-			if config := manager.configs[id]; config != nil {
-				if config.Priority != nil {
-					route.Priority = *config.Priority
-				}
-				if config.Next != nil {
-					route.Next = *config.Next
-				}
-			}
-			routes = append(routes, route)
-			break
-		}
-	}
-	slices.SortFunc(routes, func(left, right Route) int {
-		return cmp.Or(cmp.Compare(left.Priority, right.Priority), cmp.Compare(left.ID, right.ID))
-	})
-	return routes
+	return manager.routes(name, plugintype.SubscribeModeObserver)
 }
 
 // Consumers 返回按有效优先级和 ID 排序的消费路由
 func (manager *Manager) Consumers(name string) []Route {
+	return manager.routes(name, plugintype.SubscribeModeConsumer)
+}
+
+// routes 按订阅模式筛选启用插件，并生成排序后的策略快照
+func (manager *Manager) routes(name string, mode plugintype.SubscribeMode) []Route {
 	manager.mu.RLock()
 	defer manager.mu.RUnlock()
 
@@ -180,7 +162,7 @@ func (manager *Manager) Consumers(name string) []Route {
 			continue
 		}
 		for _, subscription := range record.descriptor.GetSubscriptions() {
-			if subscription.GetMode() != plugintype.SubscribeModeConsumer || !topic.Match(subscription.GetTopic(), name) {
+			if subscription.GetMode() != mode || !topic.Match(subscription.GetTopic(), name) {
 				continue
 			}
 			metadata := record.descriptor.GetMetadata()
@@ -295,14 +277,7 @@ func (manager *Manager) allows(config *Config, message *messagetype.Message, own
 	if message == nil {
 		return true, nil
 	}
-	sender := message.GetSender()
-	username := sender.GetUsername()
-	group := sender.GetType() == contacttype.TypeChatroom || sender.GetChatroom() != nil || strings.HasSuffix(username, "@chatroom")
-	if message.GetDirection() != messagetype.DirectionOutbound && (group || message.GetMember() != nil) {
-		username = message.GetMember().GetUsername()
-	} else if group {
-		username = ""
-	}
+	username := actualSenderUsername(message)
 	if owner != "" && username == owner {
 		return true, nil
 	}
