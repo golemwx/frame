@@ -1,6 +1,6 @@
 # Core HTTP 返回 DTO 字段
 
-本表补充 [接入能力映射](接入能力映射.md)，记录当前 Core 正式操作返回 data 的字段形状。HTTP 域自行声明未导出结构；共享结果在 coreport 对应域，Lib 直接从同语义字段转换。本文件是 schema 依据，不是允许共享接口导出 Core 类型。核对日期 2026-11-23，来源 Core `proto/source`、`proto/generate/<域>/v3/*.pb.go` 的 JSON 标签及服务自定义结果，未读取 data。完整嵌套声明已落在 coreport 的 `<域>_data.go`，对应关系见 [契约补充](../internal/coreport/API契约.md#已落地的来源结构与方法补充)
+本表补充 [接入能力映射](接入能力映射.md)，记录当前 Core 正式操作返回 data 的字段形状。HTTP 域自行声明未导出结构；共享结果在 coreport 对应域，Embed 直接从同语义字段转换。本文件是 schema 依据，不是允许共享接口导出 Core 类型。核对日期 2026-11-23，来源 Core `proto/source`、`proto/generate/<域>/v3/*.pb.go` 的 JSON 标签及服务自定义结果，未读取 data。完整嵌套声明已落在 coreport 的 `<域>_data.go`，对应关系见 [契约补充](../internal/coreport/API契约.md#已落地的来源结构与方法补充)
 
 `?` 表示 optional/可缺失字段，DTO 使用指针；`[]` 是数组；`W` 是 StringValue 对象（`{"value":"..."}`，明确空 wrapper 可以 `{}`）；`B` 是 Buffer 对象，实际 bytes 内容在 data 中、JSON Base64。整数直接解码到明确宽度，不先经 float64。每个响应可有 base_response，其中 code(int32)、message(W) 为协议业务状态；普通 HTTP 外壳还有独立 code/message，须分别识别。
 
@@ -21,7 +21,7 @@
 
 ContactDTO 对应同步 ModifyContact，实际共同字段为 username/nickname/remark:W?、gender:枚举值?、avatar_buffer:B?、alias/province/city/signature/country/big_avatar_url/small_avatar_url:string?。contact_type/verify_flag/bit_mask/bit_value:uint32? 是彼此独立的原始字段，adapter 按原值和存在性转交 coreport；类型识别由共享 parser/host 完成，不能把任意数值当 SDK 联系人类型。群扩展另有 chatroom_owner:string?、members:对象?；members.count:uint32?、members.list:数组，群 members 出现性单独保存。外层 code 数组与 contact_list 的对应方式需用人工不同返回码样本核对，不能未经证据强行按数组拼接所有项
 
-以下是已确认的原始字段来源与转换边界，精确类型取 [Coreport API 契约](../internal/coreport/API契约.md#资料与操作结果)。HTTP 与 Lib 仅保留对应来源，SDK 类型、角色和跨响应补全均由共享 parser/host 处理：
+以下是已确认的原始字段来源与转换边界，精确类型取 [Coreport API 契约](../internal/coreport/API契约.md#资料与操作结果)。HTTP 与 Embed 仅保留对应来源，SDK 类型、角色和跨响应补全均由共享 parser/host 处理：
 
 | Frame 字段或含义 | 实际来源与转换边界 |
 | --- | --- |
@@ -35,7 +35,7 @@ ContactDTO 对应同步 ModifyContact，实际共同字段为 username/nickname/
 | 通用 ModifyChatroomMember | 有 username/nickname/remark:W?、gender:枚举值?、avatar_buffer:B?、alias/country/province/city/signature/头像 URL:string?，没有来源群、群内昵称或邀请人；不能猜群归属 |
 | 原始成员标志与角色边界 | adapter 只保留 flag/chatroom_member_flag 和操作 status，不生成 Role。共享 parser/host 依据已确认群主及其他可靠资料赋 SDK Role；未确认的位义不推断 Member/Admin |
 
-SDK Member 当前有 Alias、Country、Province、City、Signature、Inviter、Ticket 与 Avatar，没有 Gender 或好友布尔字段。只转已确认的公开字段；群 MemberInfoDTO 的群内昵称和通用联系人昵称分开。缺失与明确空字符串使用 pointer 保留，图片 data 使用真实字段 presence；Lib 不只用 GetX，HTTP 不把缺失 data 解码成明确清空。好友、特殊账号与群成员角色的未知来源不能因字段默认值而被授予确定类型
+SDK Member 当前有 Alias、Country、Province、City、Signature、Inviter、Ticket 与 Avatar，没有 Gender 或好友布尔字段。只转已确认的公开字段；群 MemberInfoDTO 的群内昵称和通用联系人昵称分开。缺失与明确空字符串使用 pointer 保留，图片 data 使用真实字段 presence；Embed 不只用 GetX，HTTP 不把缺失 data 解码成明确清空。好友、特殊账号与群成员角色的未知来源不能因字段默认值而被授予确定类型
 
 ## 消息发送与资源
 
@@ -116,4 +116,4 @@ SDK Member 当前有 Alias、Country、Province、City、Signature、Inviter、T
 | UploadDeviceStepResponse | device_info:SportDeviceInfoDTO? |
 | GeneralSetResponse / 公共 OperateResponse | 成功确认来自 base_response，不生成空业务对象假填资料 |
 
-字节 Buffer 和 TextBuffer 的载荷不能混用，支付域在外壳成功后继续解析其中实际业务 JSON/code。coreport 保留接入来源的完整结构，HTTP 与 Lib 逐字段转换；插件输出的裁剪与业务补全由共享 parser/host 完成。原始数据不绕过这些边界进入 SDK，不能臆造缺失权限/角色。本文的“主要业务字段”只用于阅读，不作为删除原始字段的依据
+字节 Buffer 和 TextBuffer 的载荷不能混用，支付域在外壳成功后继续解析其中实际业务 JSON/code。coreport 保留接入来源的完整结构，HTTP 与 Embed 逐字段转换；插件输出的裁剪与业务补全由共享 parser/host 完成。原始数据不绕过这些边界进入 SDK，不能臆造缺失权限/角色。本文的“主要业务字段”只用于阅读，不作为删除原始字段的依据

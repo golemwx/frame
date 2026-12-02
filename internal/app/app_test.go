@@ -175,7 +175,7 @@ func (source syncFixture) Start(ctx context.Context, sink coreport.SyncSink) (fu
 	return source(ctx, sink)
 }
 
-type libFixture struct {
+type embedFixture struct {
 	start func() error // 人工 Core 启动
 	stop  func() error // 人工 Core 停止
 }
@@ -192,13 +192,13 @@ func testDependencies() Dependencies {
 }
 
 // Start 模拟同步完成的 Core 启动
-func (fixture libFixture) Start(context.Context) error { return fixture.start() }
+func (fixture embedFixture) Start(context.Context) error { return fixture.start() }
 
 // Stop 等待输入关闭后执行 Core 收尾
-func (fixture libFixture) Stop() error { return fixture.stop() }
+func (fixture embedFixture) Stop() error { return fixture.stop() }
 
-// TestRunOrdersLibLifecycle 验证 Lib 源登记、Core、插件、登录状态的顺序及有序停止
-func TestRunOrdersLibLifecycle(t *testing.T) {
+// TestRunOrdersEmbedLifecycle 验证 Embed 源登记、Core、插件、登录状态的顺序及有序停止
+func TestRunOrdersEmbedLifecycle(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	paths, err := config.ResolvePaths(t.TempDir())
@@ -237,7 +237,7 @@ func TestRunOrdersLibLifecycle(t *testing.T) {
 			return nil
 		}, nil
 	})
-	deps.Lifecycle = libFixture{start: func() error {
+	deps.Lifecycle = embedFixture{start: func() error {
 		if _, err := os.Stat(pluginConfig); !os.IsNotExist(err) {
 			t.Errorf("Core 启动前不应启动插件管理器，stat error: %v", err)
 		}

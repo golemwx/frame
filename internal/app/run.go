@@ -37,7 +37,7 @@ import (
 type Dependencies struct {
 	Login       coreport.Login      // 登录状态与扫码流程
 	Sync        coreport.SyncSource // Core 同步输入源
-	Lifecycle   coreport.Lifecycle  // Lib 启停，Web 留空
+	Lifecycle   coreport.Lifecycle  // Embed 模式启停 Core，Web 留空
 	Contact     coreport.Contact    // 联系人底层操作
 	Chatroom    coreport.Chatroom   // 群底层操作
 	Message     coreport.Message    // 消息底层操作
@@ -206,7 +206,7 @@ func (app *application) run(ctx context.Context) (runErr error) {
 		err := app.dependencies.Lifecycle.Start(coreCtx)
 		stopInitCancel()
 		if err != nil {
-			return fmt.Errorf("启动 Lib Core: %w", err)
+			return fmt.Errorf("启动 Embed Core: %w", err)
 		}
 		return nil
 	}
@@ -267,7 +267,7 @@ func validateRun(ctx context.Context, cfg *config.Config, paths config.Paths, de
 		}
 	}
 	if dependencies.Lifecycle != nil && nilDependency(dependencies.Lifecycle) {
-		return errors.New("Lib Core 生命周期接口不能为空")
+		return errors.New("Embed Core 生命周期接口不能为空")
 	}
 	return nil
 }
@@ -330,7 +330,7 @@ func (app *application) shutdown(
 	}
 	if stopCore != nil {
 		if err := stopCore(); err != nil {
-			result = errors.Join(result, fmt.Errorf("停止 Lib Core: %w", err))
+			result = errors.Join(result, fmt.Errorf("停止 Embed Core: %w", err))
 		}
 	}
 	return result

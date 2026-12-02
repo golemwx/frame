@@ -38,7 +38,7 @@ type Lifecycle interface {
 }
 ```
 
-Lib SyncSource.Start 返回前已登记唯一回调；stop 返回 error 且可并发重复调用，cancel 先解除 sink 等待，随后注销并等回调退出。HTTP Start 先准备取消路径，后台状态检查/订阅可在 Core 不可达时等待。Lifecycle 为 Lib 独有依赖，HTTP 不注入空成功实现。
+Embed SyncSource.Start 返回前已登记唯一回调；stop 返回 error 且可并发重复调用，cancel 先解除 sink 等待，随后注销并等回调退出。HTTP Start 先准备取消路径，后台状态检查/订阅可在 Core 不可达时等待。Lifecycle 为 Embed 独有依赖，HTTP 不注入空成功实现。
 
 ## 入站 Event
 
@@ -58,7 +58,7 @@ Lib SyncSource.Start 返回前已登记唯一回调；stop 返回 error 且可�
 | `MemberQuit *MemberQuit` | EventQuitChatroom |
 | `MemberDisplayName *MemberDisplayName` | EventModifyChatroomMemberDisplayName |
 
-payload 不允许任意 any/Core proto。adapter 校验 kind/payload 的类型和必要身份字段，转换出的 Event 转交后不修改。Lib 不重复 clone Core 已隔离对象；SDK 跨进程另行解码。Core unknown/HTTP init 聚合不另造重复的普通业务事件。
+payload 不允许任意 any/Core proto。adapter 校验 kind/payload 的类型和必要身份字段，转换出的 Event 转交后不修改。Embed 不重复 clone Core 已隔离对象；SDK 跨进程另行解码。Core unknown/HTTP init 聚合不另造重复的普通业务事件。
 
 | Payload | 精确字段 |
 | --- | --- |
@@ -106,7 +106,7 @@ SDK 联系人分类规则统一见 [parser 方案](../parser/设计方案.md#固
 
 Core 的 ContactType、VerifyFlag 与 BitValue/BitMask 各自独立，adapter 原样传入 coreport 并保留出现性，不能仅留在私有 DTO 中，也不提前解释成 SDK 类型。BitValue 与 BitMask 的有效通讯录位只能证明通讯录关系，不能单独证明普通个人好友类型。共享层判定为 Chatroom 不意味着附带完整群扩展，未取得的 ChatroomData 字段保持缺失
 
-AvatarData 统一表达 Core avatar_buffer 中实际图片 data；nil 表示未取得或 data 没有 presence，非 nil 空 slice 表示源明确提供空图片。avatar_buffer 外壳存在但 data 缺失不能当作清空；有图片 URL 也不能自动下载并填补 AvatarData。Lib 使用字段 presence，HTTP 使用实际 JSON data 字段出现性，不能仅用 GetData 或空字符串判断。Core encoding/json 的 omitempty 可能省略空 data，HTTP 只能保留实际收到的出现性，不能复原被省略的清空意图。转换 SDK Avatar.Data 时保留取得的区别，SDK Avatar 的 small/large 分别来自 SmallAvatarURL/BigAvatarURL
+AvatarData 统一表达 Core avatar_buffer 中实际图片 data；nil 表示未取得或 data 没有 presence，非 nil 空 slice 表示源明确提供空图片。avatar_buffer 外壳存在但 data 缺失不能当作清空；有图片 URL 也不能自动下载并填补 AvatarData。Embed 使用字段 presence，HTTP 使用实际 JSON data 字段出现性，不能仅用 GetData 或空字符串判断。Core encoding/json 的 omitempty 可能省略空 data，HTTP 只能保留实际收到的出现性，不能复原被省略的清空意图。转换 SDK Avatar.Data 时保留取得的区别，SDK Avatar 的 small/large 分别来自 SmallAvatarURL/BigAvatarURL
 
 成员名单、详情和操作响应在 coreport 中分别保留原始资料。host 构造 SDK Member 时按已确认的 `(Room, Username)` 合并：完整名单提供昵称、DisplayName、头像 URL、InviterUsername 和原始 Flags；群成员详情的联系人资料补 Alias、AvatarData、Remark、Country、Province、City、Signature；创建/添加/移除成员响应只使用其实际出现的字段。没有这些字段的来源保留 nil，不能以本次请求替代响应。MemberDetail 仍返回 ContactQueryResult，host 必须验证 username 和本次查询的 room 上下文，不将补全资料回填为原始 MemberData
 
@@ -149,13 +149,13 @@ type Chatroom interface {
 
 ## 消息与媒体
 
-类型放 message.go/cdn.go，所有 source Reader 是借用对象。`UploadSource` 字段为 `Reader io.Reader`、`URL string`、`Name string`、`Size int64`；未知 Size 为零。Reader 非 nil 时优先使用 Reader，不访问 URL；URL 仅在没有 Reader 时作为资源来源，不能当已上传 CDN FileID。`VideoSource` 字段为 `Video UploadSource`、`Thumb *UploadSource`。Lib 给 Core 所需 Closer 用 io.NopCloser，Core 关闭包装不能关闭 plugin/SDK 原 Reader。adapter 自己打开文件/URL 时只关闭它自己取得的 Closer。输出 writer 同样借用。
+类型放 message.go/cdn.go，所有 source Reader 是借用对象。`UploadSource` 字段为 `Reader io.Reader`、`URL string`、`Name string`、`Size int64`；未知 Size 为零。Reader 非 nil 时优先使用 Reader，不访问 URL；URL 仅在没有 Reader 时作为资源来源，不能当已上传 CDN FileID。`VideoSource` 字段为 `Video UploadSource`、`Thumb *UploadSource`。Embed 给 Core 所需 Closer 用 io.NopCloser，Core 关闭包装不能关闭 plugin/SDK 原 Reader。adapter 自己打开文件/URL 时只关闭它自己取得的 Closer。输出 writer 同样借用。
 
 HTTP 没有 Reader 时，CDN 使用 Core 原生 URL 输入，普通来源传 `url`，视频正文传 `video_url`，可选封面传 `thumb_url`；存在 Reader 时对应发送 `file`、`video_file`、`thumb_file` multipart part 并省略该来源的 URL，不先下载再重新上传。正文与封面分别选择来源，可以一项 Reader、一项 URL。个人头像通过 `file`/`url` 上传；小程序头像保留原 `image_url` JSON 模式，并支持 `file` multipart。调用 Core 的 HTTP 请求仍使用普通有界 RequestTimeout 和原 ctx；URL 的读取由 Core 执行，Frame 不因此对资源站点发带 Core Token 的请求
 
-Lib 没有 Reader 且有 URL 时在当前 message/cdn 域内用标准库 `http.NewRequestWithContext` 建绝对 HTTP/HTTPS URL 的 GET，通过不带 Core 鉴权的资源客户端取得 Body，再流式交给 Core，不整文件 ReadAll、不新建 transport 包。资源请求从调用 ctx 派生 15s 子期限，调用方期限更早时仍以更早者为准；子 ctx 保留到 Core 完成读取或调用结束，不能在返回 Body 后立即 cancel。响应非 2xx、建请求失败或网络/读流失败都返回带本次来源操作的 coreport 错误，资源 HTTP 状态不是 Core 业务码，资源站点的 401 也不解释为 Core 鉴权拒绝。context 取消/期限错误保留 errors.Is 链，不重试写操作
+Embed 没有 Reader 且有 URL 时在当前 message/cdn 域内用标准库 `http.NewRequestWithContext` 建绝对 HTTP/HTTPS URL 的 GET，通过不带 Core 鉴权的资源客户端取得 Body，再流式交给 Core，不整文件 ReadAll、不新建 transport 包。资源请求从调用 ctx 派生 15s 子期限，调用方期限更早时仍以更早者为准；子 ctx 保留到 Core 完成读取或调用结束，不能在返回 Body 后立即 cancel。响应非 2xx、建请求失败或网络/读流失败都返回带本次来源操作的 coreport 错误，资源 HTTP 状态不是 Core 业务码，资源站点的 401 也不解释为 Core 鉴权拒绝。context 取消/期限错误保留 errors.Is 链，不重试写操作
 
-Lib 资源 GET 不设置 Core Bearer、Core Cookie 或 Core 请求头，也不复用会附加这些信息的 Core 客户端；重定向请求同样不带这些信息。自己取得的响应 Body 在错误路径和成功调用结束后都由本域用闭包 defer 关闭，不能把关闭所有权转给外部 Reader。借用 Reader 存在时完全跳过 GET，取消不能用关闭插件原 Reader 的方式实现。个人/小程序头像的 URL 输入由 Lib 在对应 adapter 操作中获取；借用 Reader 不关闭，adapter 自开资源负责关闭
+Embed 资源 GET 不设置 Core Bearer、Core Cookie 或 Core 请求头，也不复用会附加这些信息的 Core 客户端；重定向请求同样不带这些信息。自己取得的响应 Body 在错误路径和成功调用结束后都由本域用闭包 defer 关闭，不能把关闭所有权转给外部 Reader。借用 Reader 存在时完全跳过 GET，取消不能用关闭插件原 Reader 的方式实现。个人/小程序头像的 URL 输入由 Embed 在对应 adapter 操作中获取；借用 Reader 不关闭，adapter 自开资源负责关闭
 
 `UploadPurpose` 为 Frame string 枚举：`UploadChat="chat"`、`UploadRecord="record"`。朋友圈有独立方法，不把目的设置为任意字符串。
 
@@ -232,9 +232,9 @@ emoji 仅 MD5 的入口 Reader/URL 可以都无；其他需源的入口要求 Re
 | Payment | GetBankCardList、GeneratePayQCode、CollectMoney、QueryHongBaoDetail、QueryHongBaoList、GrabHongBao |
 | User | GetProfile、UpdateProfile、UploadAvatar、GetQRCode、SetPrivacy、SetAlias、GetSafetyInfo、DelSafeDevice、ReportMotion |
 
-方法参数按接入清单中的 Lib 输入语义，禁止 generic any。上述七个域的结构名一律添加所属域前缀 Favorite、Label、Miniapp、Moments、Official、Payment、User，保留输入的 Param/Params 后缀，结果将来源 Response 后缀替换为 Result；来源本来以 Result 结尾时不重复添加。原始标量仍直接使用对应 Go 类型，数组元素的专用结构同样加域前缀。例如 TimelineParams → MomentsTimelineParams，TimelineResponse → MomentsTimelineResult，两个 SyncResult 分别为 FavoriteSyncResult 和 MomentsSyncResult，PhoneItem → MiniappPhoneItem，避免同一个 coreport 包内重名
+方法参数按接入清单中的 Embed 输入语义，禁止 generic any。上述七个域的结构名一律添加所属域前缀 Favorite、Label、Miniapp、Moments、Official、Payment、User，保留输入的 Param/Params 后缀，结果将来源 Response 后缀替换为 Result；来源本来以 Result 结尾时不重复添加。原始标量仍直接使用对应 Go 类型，数组元素的专用结构同样加域前缀。例如 TimelineParams → MomentsTimelineParams，TimelineResponse → MomentsTimelineResult，两个 SyncResult 分别为 FavoriteSyncResult 和 MomentsSyncResult，PhoneItem → MiniappPhoneItem，避免同一个 coreport 包内重名
 
-各方法统一首参 ctx，随后为清单中保持顺序的标量或该域专用参数，返回新建的 Frame 结果及 error；原 Core 只返回 error 的方法仍仅 error，不创造假 data。首批 Contact/Chatroom/Message/CDN 已固定的结构名不再追加域前缀。Moments.Delete(ctx,id uint64) 和 SetPrivacy(ctx,id uint64,public bool) 由 Lib 映射 Operate，名字固定。F01 必须在所属 coreport 文件完整声明其余域的方法和字段，再允许 F04 按域实现；adapter agent 不独立决定共享名字。
+各方法统一首参 ctx，随后为清单中保持顺序的标量或该域专用参数，返回新建的 Frame 结果及 error；原 Core 只返回 error 的方法仍仅 error，不创造假 data。首批 Contact/Chatroom/Message/CDN 已固定的结构名不再追加域前缀。Moments.Delete(ctx,id uint64) 和 SetPrivacy(ctx,id uint64,public bool) 由 Embed 映射 Operate，名字固定。F01 必须在所属 coreport 文件完整声明其余域的方法和字段，再允许 F04 按域实现；adapter agent 不独立决定共享名字。
 
 ## 返回对象所有权
 
@@ -266,7 +266,7 @@ emoji 仅 MD5 的入口 Reader/URL 可以都无；其他需源的入口要求 Re
 
 `StringValue`、`UInt32Value`、`UInt64Value` 的外层指针区分 wrapper 缺失和空外壳，内部 Value 按 protobuf wrapper 的非 optional 语义保存。`BufferData{Size,Data}` 和 `TextBufferData{Size,Value}` 是两种独立结构，不用同一字节字段代替。仅 byte 来源继续使用 `[]byte`；工具、成员、授权范围、设备等对象均使用具体结构
 
-视频原始消息 ID 在 `UploadVideoData.ID *int64` 中保留；负值不能填入无符号的 SendReceipt.ID。没有消息时间的来源保持缺失。SendText 对应 HTTP 的文本操作，Lib 调用 Core 的 typ 固定为 1；拍一拍和引用回复分别使用新方法。SendEmoji/SendImage/SendVideo 的 referID 与 Core 当前参数一一对齐，零表示不引用；SendQuote 要求引用已有服务端 ID，参数校验由调用域按 Core 行为执行
+视频原始消息 ID 在 `UploadVideoData.ID *int64` 中保留；负值不能填入无符号的 SendReceipt.ID。没有消息时间的来源保持缺失。SendText 对应 HTTP 的文本操作，Embed 调用 Core 的 typ 固定为 1；拍一拍和引用回复分别使用新方法。SendEmoji/SendImage/SendVideo 的 referID 与 Core 当前参数一一对齐，零表示不引用；SendQuote 要求引用已有服务端 ID，参数校验由调用域按 Core 行为执行
 
 ### 其余七域的固定结果名
 
@@ -282,11 +282,11 @@ emoji 仅 MD5 的入口 Reader/URL 可以都无；其他需源的入口要求 Re
 
 原来仅返回 error 或 string 的方法继续保持。其余输入参数和精确签名以同目录 Go 接口为准，下列宽度与所有权已对照 Core 校正：
 
-- `Miniapp.OperateWxData(ctx, appID string, data json.RawMessage, operate int32)`；CloudCallFunction 不带 operate；`UploadAvatarImg(ctx, appID string, source UploadSource)` 接收借用 Reader 或 URL，Lib 对 Reader 先上传 CDN 再将 URL 传给 Core；输入 JSON 与 `MiniappJSOperateResult.Data []byte` 独立
+- `Miniapp.OperateWxData(ctx, appID string, data json.RawMessage, operate int32)`；CloudCallFunction 不带 operate；`UploadAvatarImg(ctx, appID string, source UploadSource)` 接收借用 Reader 或 URL，Embed 对 Reader 先上传 CDN 再将 URL 传给 Core；输入 JSON 与 `MiniappJSOperateResult.Data []byte` 独立
 - `MomentsPostParams.Privacy uint32`、`ImagesURL string`（逗号分隔）；媒体输入为 `MomentsPostFile{Size int64, Open func() (io.ReadCloser,error)}`，每次 Open 返回本次调用独占、可由接入域关闭的流，与 UploadSource.Reader 的借用契约不同
 - `MomentsCommentParams.Type uint32`、`ReplyCommentID int32`、`ReplyCommentID2 uint64`、`ObjectCreateTime int32`；`MomentsOperation.Type uint32`
 - `MomentsSyncResult.Unknown []*CommandData` 只保留 Core 实际提供的诊断命令，不进入普通 Event 或 SDK 公共消息
 - `OfficialJSAPIPreVerifyParams.Scene uint32`，A8Key 中的权限、scope、HTTP header 和 Buffer 均保留嵌套结构
 - `PaymentCollectMoneyParams.InvalidTime string`、`PaymentGrabHongBaoParams.InWay int`；TenPay 使用 TextBuffer，HongBao 使用 Buffer，不能以单一 PaymentResponse 混合
-- `User.UploadAvatar(ctx, source UploadSource)` 支持借用 Reader 与 URL，Reader 优先；HTTP 将 URL 原样交给 Core，Lib 自行取得的 URL 流由 adapter 关闭
+- `User.UploadAvatar(ctx, source UploadSource)` 支持借用 Reader 与 URL，Reader 优先；HTTP 将 URL 原样交给 Core，Embed 自行取得的 URL 流由 adapter 关闭
 - `User.ReportMotion(ctx, deviceID, deviceType string, stepCount int64)`；GetProfile 的用户资料使用完整 UserRecord，不复用联系人结构

@@ -46,7 +46,7 @@ type SyncSource interface {
 	Start(ctx context.Context, sink SyncSink) (func() error, error)
 }
 
-// Lifecycle 管理仅 Lib 模式存在的 Core 生命周期
+// Lifecycle 管理仅 Embed 模式存在的 Core 生命周期
 type Lifecycle interface {
 	// Start 启动嵌入的 Core
 	Start(ctx context.Context) error
