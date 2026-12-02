@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/golemwx/frame/internal/coreport"
 	chatroomtype "github.com/golemwx/sdk/types/chatroom"
 	contacttype "github.com/golemwx/sdk/types/contact"
 	"google.golang.org/protobuf/proto"
@@ -26,6 +27,47 @@ type delayedLoadContext struct {
 	checks      atomic.Int32  // 已检查取消状态的次数
 	paused      chan struct{} // 文件读取后的取消检查已暂停
 	continueErr chan struct{} // 允许文件读取后的检查继续
+}
+
+type contactCacheCoreStub struct {
+	result    coreport.ContactQueryResult
+	err       error
+	calls     int
+	usernames []string
+}
+
+func (core *contactCacheCoreStub) List(context.Context) ([]string, error) {
+	return nil, nil
+}
+
+func (core *contactCacheCoreStub) Detail(_ context.Context, usernames []string) (coreport.ContactQueryResult, error) {
+	core.calls++
+	core.usernames = append([]string(nil), usernames...)
+	return core.result, core.err
+}
+
+func (core *contactCacheCoreStub) Search(context.Context, coreport.SearchContactParams) (coreport.SearchContactResult, error) {
+	return coreport.SearchContactResult{}, nil
+}
+
+func (core *contactCacheCoreStub) SendRequest(context.Context, coreport.FriendRequest) (coreport.ContactOperationResult, error) {
+	return coreport.ContactOperationResult{}, nil
+}
+
+func (core *contactCacheCoreStub) PassVerify(context.Context, coreport.FriendVerification) (coreport.ContactOperationResult, error) {
+	return coreport.ContactOperationResult{}, nil
+}
+
+func (core *contactCacheCoreStub) SetRemark(context.Context, string, string) (coreport.OperationResult, error) {
+	return coreport.OperationResult{}, nil
+}
+
+func (core *contactCacheCoreStub) Blacklist(context.Context, string, bool) (coreport.OperationResult, error) {
+	return coreport.OperationResult{}, nil
+}
+
+func (core *contactCacheCoreStub) Delete(context.Context, string) (coreport.OperationResult, error) {
+	return coreport.OperationResult{}, nil
 }
 
 // Err 在文件读取后的取消检查处暂停加载
@@ -115,20 +157,20 @@ func TestContactCacheListResolveAndRemove(t *testing.T) {
 	if got := []string{list[0].GetUsername(), list[1].GetUsername()}; !slices.Equal(got, []string{"alice", "bob"}) {
 		t.Fatalf("联系人未按 username 排序: %v", got)
 	}
-	if _, err := cache.Resolve("nickname::Same"); !errors.Is(err, ErrAmbiguous) {
+	if _, err := cache.Resolve(t.Context(), "nickname::Same"); !errors.Is(err, ErrAmbiguous) {
 		t.Fatalf("重复昵称未返回歧义: %v", err)
 	}
-	resolved, err := cache.Resolve("remark::Home")
+	resolved, err := cache.Resolve(t.Context(), "remark::Home")
 	if err != nil || resolved.GetUsername() != "alice" {
 		t.Fatalf("唯一备注选择失败: contact=%v err=%v", resolved, err)
 	}
-	if _, err := cache.Resolve("alias::alice"); !errors.Is(err, ErrInvalidKey) {
+	if _, err := cache.Resolve(t.Context(), "alias::alice"); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("未知选择器字段未拒绝: %v", err)
 	}
-	if _, err := cache.Resolve("remark::  "); !errors.Is(err, ErrInvalidKey) {
+	if _, err := cache.Resolve(t.Context(), "remark::  "); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("空白选择器值未拒绝: %v", err)
 	}
-	if _, err := cache.Resolve("missing"); !errors.Is(err, ErrNotFound) {
+	if _, err := cache.Resolve(t.Context(), "missing"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("不存在的 username 未返回缓存缺席: %v", err)
 	}
 
@@ -138,6 +180,99 @@ func TestContactCacheListResolveAndRemove(t *testing.T) {
 	}
 	if change, err := cache.Remove("alice"); err != nil || change != nil {
 		t.Fatalf("重复删除应无变化: change=%+v err=%v", change, err)
+	}
+}
+
+// TestContactCacheResolveFetchesMissingUsername 验证 username 缺席时查询 Core 并写入缓存
+func TestContactCacheResolveFetchesMissingUsername(t *testing.T) {
+	t.Parallel()
+
+	core := &contactCacheCoreStub{result: coreport.ContactQueryResult{
+		Raw:      &coreport.ContactQueryData{},
+		Codes:    []int32{0},
+		Contacts: []coreport.ContactData{{Username: "alice", Nickname: new("Alice"), Alias: new("wechat-id")}},
+	}}
+	contacts := NewContactCacheWithCore(core)
+
+	got, err := contacts.Resolve(t.Context(), "username::alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.GetUsername() != "alice" || got.GetNickname() != "Alice" || got.GetAlias() != "wechat-id" {
+		t.Fatalf("Core 联系人资料转换错误: %+v", got)
+	}
+	if core.calls != 1 || len(core.usernames) != 1 || core.usernames[0] != "alice" {
+		t.Fatalf("Core Detail 调用不正确: calls=%d usernames=%v", core.calls, core.usernames)
+	}
+
+	got.Nickname = "modified"
+	cached, err := contacts.Resolve(t.Context(), "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cached.GetNickname() != "Alice" || core.calls != 1 {
+		t.Fatalf("回源结果未缓存或返回值污染缓存: contact=%+v calls=%d", cached, core.calls)
+	}
+}
+
+// TestContactCacheResolveOnlyFetchesUsernameSelector 验证昵称备注未命中仍只查本地
+func TestContactCacheResolveOnlyFetchesUsernameSelector(t *testing.T) {
+	t.Parallel()
+
+	core := &contactCacheCoreStub{}
+	contacts := NewContactCacheWithCore(core)
+	if _, err := contacts.Resolve(t.Context(), "nickname::Alice"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("昵称未命中错误 = %v，期望缓存缺席", err)
+	}
+	if core.calls != 0 {
+		t.Fatalf("昵称未命中调用 Core %d 次，期望 0", core.calls)
+	}
+}
+
+// TestContactCacheResolveRejectsInvalidCoreResults 验证 Core 失败或结果身份无效时不污染缓存
+func TestContactCacheResolveRejectsInvalidCoreResults(t *testing.T) {
+	tests := []struct {
+		name   string
+		result coreport.ContactQueryResult
+		err    error
+	}{
+		{
+			name: "缺少逐项状态",
+			result: coreport.ContactQueryResult{
+				Raw:      &coreport.ContactQueryData{},
+				Contacts: []coreport.ContactData{{Username: "alice"}},
+			},
+		},
+		{
+			name: "逐项状态失败",
+			result: coreport.ContactQueryResult{
+				Raw:      &coreport.ContactQueryData{},
+				Codes:    []int32{-1},
+				Contacts: []coreport.ContactData{{Username: "alice"}},
+			},
+		},
+		{
+			name: "返回用户名不匹配",
+			result: coreport.ContactQueryResult{
+				Raw:      &coreport.ContactQueryData{},
+				Codes:    []int32{0},
+				Contacts: []coreport.ContactData{{Username: "other"}},
+			},
+		},
+		{name: "Core 查询失败", err: errors.New("Core unavailable")},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			core := &contactCacheCoreStub{result: test.result, err: test.err}
+			contacts := NewContactCacheWithCore(core)
+			if _, err := contacts.Resolve(t.Context(), "alice"); err == nil {
+				t.Fatal("Resolve() unexpectedly succeeded")
+			}
+			if _, err := contacts.Get("alice"); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("失败查询污染缓存: %v", err)
+			}
+		})
 	}
 }
 
@@ -238,7 +373,7 @@ func TestCachesConcurrentReadsAndWrites(t *testing.T) {
 					t.Errorf("List 联系人返回不完整嵌套资料: %v", listed)
 				}
 			}
-			if _, err := contacts.Resolve("username::alice"); err != nil && !errors.Is(err, ErrNotFound) {
+			if _, err := contacts.Resolve(t.Context(), "username::alice"); err != nil && !errors.Is(err, ErrNotFound) {
 				t.Errorf("Resolve 联系人返回意外错误: %v", err)
 			}
 		}

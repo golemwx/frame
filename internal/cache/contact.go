@@ -5,6 +5,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/golemwx/frame/internal/coreport"
 	contacttype "github.com/golemwx/sdk/types/contact"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -14,13 +15,24 @@ import (
 type ContactCache struct {
 	mu      sync.RWMutex                    // 保护联系人资料、账号与加载状态
 	records map[string]*contacttype.Contact // 以 username 索引的联系人资料
+	core    coreport.Contact                // username 缓存未命中时查询详情
 	account string                          // 本缓存所属的当前账号
 	loaded  bool                            // 联系人必要资料是否已完整加载
 }
 
-// NewContactCache 创建空联系人缓存
+// NewContactCache 创建不执行 Core 回源的空联系人缓存
 func NewContactCache() *ContactCache {
-	return &ContactCache{records: make(map[string]*contacttype.Contact)}
+	return newContactCache(nil)
+}
+
+// NewContactCacheWithCore 创建启用 username 缓存未命中回源的联系人缓存
+func NewContactCacheWithCore(core coreport.Contact) *ContactCache {
+	return newContactCache(core)
+}
+
+// newContactCache 创建联系人缓存
+func newContactCache(core coreport.Contact) *ContactCache {
+	return &ContactCache{records: make(map[string]*contacttype.Contact), core: core}
 }
 
 // Get 按 username 读取联系人副本

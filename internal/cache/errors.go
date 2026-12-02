@@ -11,6 +11,9 @@ var ErrInvalidKey = errors.New("缓存键无效")
 // ErrNotFound 表示目标记录当前不在缓存中
 var ErrNotFound = errors.New("缓存记录不存在")
 
+// ErrLookupFailed 表示 Core 联系人详情查询或其逐项状态失败
+var ErrLookupFailed = errors.New("联系人详情查询失败")
+
 // ErrAmbiguous 表示选择器匹配到多个联系人
 var ErrAmbiguous = errors.New("联系人选择器不唯一")
 
