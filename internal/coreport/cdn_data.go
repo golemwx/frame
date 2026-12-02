@@ -1,6 +1,6 @@
 package coreport
 
-// CDNImageData 图片 CDN 上传结果，记录用途包含独立缩略图资源
+// CDNImageData 图片 CDN 上传原始结果；聊天用途的 Thumb 字段描述随正文返回的缩略图，记录用途返回独立缩略图资源
 type CDNImageData struct {
 	AESKey          *string `json:"aes_key"`           // 图片加密 AES 密钥（hex编码）
 	FileID          *string `json:"file_id"`           // CDN 文件ID

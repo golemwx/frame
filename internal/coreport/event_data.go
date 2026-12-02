@@ -90,7 +90,7 @@ type IncomingMessageData struct {
 	CreateTime  *int64       `json:"create_time"`  // 创建时间
 	Source      *string      `json:"source"`       // 消息来源
 	PushContent *string      `json:"push_content"` // 推送内容
-	NewID       *int64       `json:"new_id"`       // 新消息ID
+	NewID       *uint64      `json:"new_id"`       // 新消息ID
 	Sequence    *uint32      `json:"sequence"`     // 消息序列号
 }
 

@@ -130,7 +130,7 @@ type IncomingMessage struct {
 	Raw *IncomingMessageData // 完整同步消息，保留字段出现性和图片 Buffer
 
 	ID          int32  // Core 原始有符号消息 ID
-	NewID       int64  // Core 原始新消息 ID
+	NewID       uint64 // Core 原始新消息 ID
 	Sender      string // 发送者用户名
 	Receiver    string // 接收者用户名
 	Type        int32  // Core 原始消息类型
