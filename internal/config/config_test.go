@@ -99,7 +99,7 @@ func TestInvalidConfigIsPreserved(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "frame.toml")
+			path := filepath.Join(t.TempDir(), "http.bak")
 			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -209,7 +209,7 @@ func TestLoadIOFailures(t *testing.T) {
 	if err := os.WriteFile(blocker, []byte("original"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := config.Load(filepath.Join(blocker, "frame.toml"))
+	_, err := config.Load(filepath.Join(blocker, "http.bak"))
 	if _, ok := errors.AsType[*os.PathError](err); !ok {
 		t.Fatalf("目录冲突未保留底层文件错误: %v", err)
 	}

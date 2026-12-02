@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 )
 
-// Paths 保存由运行工作目录解析出的绝对路径
+// Paths 保存由 Frame 工作目录解析出的绝对路径
 type Paths struct {
-	Workdir         string // Frame 运行工作目录
+	Workdir         string // Frame 启动工作目录
 	FrameConfig     string // data/frame.toml
 	Contacts        string // data/contacts.json
 	Members         string // data/members.json
@@ -16,7 +16,7 @@ type Paths struct {
 	PluginConfig    string // plugins/config.toml
 }
 
-// ResolvePaths 基于工作目录解析 Frame 自有路径，不创建目录或读取文件
+// ResolvePaths 基于指定工作目录解析 Frame 自有路径，不创建目录或读取文件
 func ResolvePaths(workdir string) (Paths, error) {
 	if workdir == "" {
 		return Paths{}, fmt.Errorf("解析 Frame 运行路径: 工作目录不能为空")
