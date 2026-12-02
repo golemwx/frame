@@ -24,7 +24,7 @@ func TestReadConfig(t *testing.T) {
 enabled = false
 priority = 0
 next = false
-limit_mode = "whitelist"
+mode = "whitelist"
 limits = ["nickname::小明"]
 
 [music.config]
@@ -38,12 +38,16 @@ prompt = "用于生成歌词"
 		},
 		{
 			name:    "拒绝未知限制模式",
-			content: "[music]\nlimit_mode = \"invalid\"\n",
+			content: "[music]\nmode = \"invalid\"\n",
 			field:   "[music].LimitMode",
 		},
 		{
 			name:    "拒绝显式空限制模式",
-			content: "[music]\nlimit_mode = \"\"\n",
+			content: "[music]\nmode = \"\"\n",
+		},
+		{
+			name:    "拒绝旧公共字段",
+			content: "[music]\nlimit_mode = \"whitelist\"\n",
 		},
 		{
 			name:    "拒绝空名单项",
@@ -75,7 +79,8 @@ prompt = "用于生成歌词"
 				}
 				config := configs["music"]
 				if config.Enabled == nil || *config.Enabled || config.Priority == nil || *config.Priority != 0 ||
-					config.Next == nil || *config.Next || config.Config["prompt"] != "用于生成歌词" {
+					config.Next == nil || *config.Next || config.LimitMode == nil || *config.LimitMode != "whitelist" ||
+					len(config.Limits) != 1 || config.Limits[0] != "nickname::小明" || config.Config["prompt"] != "用于生成歌词" {
 					t.Fatalf("解码配置不符合预期: %#v", config)
 				}
 				return

@@ -20,11 +20,13 @@ import (
 
 // Route 绑定查询时的具体插件记录，调用时重新检查连接与名单
 type Route struct {
-	ID       string   // 精确插件标识
-	Priority int32    // 查询时计算的有效路由优先级
-	Next     bool     // 查询时计算的消费链继续策略
-	manager  *Manager // 调用时复核记录和读取最新名单的管理器
-	plugin   *plugin  // 查询时绑定的具体运行记录
+	ID        string                // 精确插件标识
+	Kind      Kind                  // 插件来源
+	Priority  int32                 // 查询时计算的有效路由优先级
+	Next      bool                  // 查询时计算的消费链继续策略
+	Direction messagetype.Direction // 匹配订阅合并后的消息方向
+	manager   *Manager              // 调用时复核记录和读取最新名单的管理器
+	plugin    *plugin               // 查询时绑定的具体运行记录
 }
 
 // Observe 复核连接和名单后投递观察事件
@@ -50,7 +52,7 @@ func (route Route) Observe(ctx context.Context, event *eventtype.Event) (err err
 			return status.Error(codes.InvalidArgument, "消息事件缺少消息载荷")
 		}
 	}
-	allowed, err := route.manager.allows(config, event.GetMessage(), route.manager.owner.Username())
+	allowed, err := route.manager.allows(ctx, config, event.GetMessage(), route.manager.owner.Username())
 	if err != nil || !allowed {
 		return err
 	}
@@ -80,7 +82,7 @@ func (route Route) Consume(ctx context.Context, event *eventtype.Event) (handled
 			return false, status.Error(codes.InvalidArgument, "消息事件缺少消息载荷")
 		}
 	}
-	allowed, err := route.manager.allows(config, event.GetMessage(), route.manager.owner.Username())
+	allowed, err := route.manager.allows(ctx, config, event.GetMessage(), route.manager.owner.Username())
 	if err != nil || !allowed {
 		return false, err
 	}
@@ -88,10 +90,13 @@ func (route Route) Consume(ctx context.Context, event *eventtype.Event) (handled
 }
 
 // Command 复核连接、名单和真实管理员身份后调用唯一命令入口
-func (route Route) Command(ctx context.Context, invocation *commandtype.Invocation) (text string, err error) {
+func (route Route) Command(ctx context.Context, invocation *commandtype.Invocation) (result CommandResult, err error) {
+	if route.plugin != nil && route.plugin.kind == KindBuiltin {
+		return route.commandBuiltin(ctx, invocation)
+	}
 	client, config, err := route.target()
 	if err != nil {
-		return "", err
+		return CommandResult{}, err
 	}
 	defer func() {
 		if err != nil {
@@ -103,32 +108,57 @@ func (route Route) Command(ctx context.Context, invocation *commandtype.Invocati
 		}
 	}()
 	if invocation == nil || invocation.GetMessage() == nil {
-		return "", status.Error(codes.InvalidArgument, "命令输入和来源消息不能为空")
+		return CommandResult{}, status.Error(codes.InvalidArgument, "命令输入和来源消息不能为空")
 	}
 	owner := route.manager.owner.Username()
-	allowed, err := route.manager.allows(config, invocation.GetMessage(), owner)
+	allowed, err := route.manager.allows(ctx, config, invocation.GetMessage(), owner)
 	if err != nil {
-		return "", err
+		return CommandResult{}, err
 	}
 	if !allowed {
-		return "", status.Error(codes.PermissionDenied, "消息发言者不符合插件名单策略")
+		return CommandResult{}, status.Error(codes.PermissionDenied, "消息发言者不符合插件名单策略")
 	}
 
 	// 仅修改本次调用副本，不能将调用方填写的 Owner 当作授权事实
 	trusted := proto.CloneOf(invocation)
-	trusted.Owner = owner != "" && actualSenderUsername(invocation.GetMessage()) == owner
-	return client.Command(ctx, trusted)
+	trusted.Owner = invocation.GetOwner() && owner != "" && SenderUsername(invocation.GetMessage()) == owner
+	text, err := client.Command(ctx, trusted)
+	return CommandResult{Notice: text}, err
 }
 
-// actualSenderUsername 按消息方向和群资料返回可确认的实际发言者
-func actualSenderUsername(message *messagetype.Message) string {
+// commandBuiltin 在锁内复核运行记录，在锁外执行已授权的管理命令
+func (route Route) commandBuiltin(ctx context.Context, invocation *commandtype.Invocation) (CommandResult, error) {
+	manager := route.manager
+	if manager == nil || route.plugin == nil || invocation == nil || invocation.GetMessage() == nil {
+		return CommandResult{}, status.Error(codes.InvalidArgument, "命令路由、输入和来源消息不能为空")
+	}
+	manager.mu.RLock()
+	valid := !manager.closing && manager.plugins[route.ID] == route.plugin && route.plugin.state == StateEnabled
+	manager.mu.RUnlock()
+	if !valid {
+		return CommandResult{}, status.Error(codes.FailedPrecondition, "插件路由已失效或暂停")
+	}
+	if err := ctx.Err(); err != nil {
+		return CommandResult{}, err
+	}
+	message := invocation.GetMessage()
+	owner := manager.owner.Username()
+	if !invocation.GetOwner() || message.GetDirection() != messagetype.DirectionInbound ||
+		owner == "" || SenderUsername(message) != owner {
+		return CommandResult{}, status.Error(codes.PermissionDenied, "仅管理员可以执行此命令")
+	}
+	return route.plugin.builtinCommands.Run(ctx, invocation, route.plugin.builtin, manager)
+}
+
+// SenderUsername 按消息方向和群资料返回可确认的实际发言者
+func SenderUsername(message *messagetype.Message) string {
 	if message == nil {
 		return ""
 	}
 
 	sender := message.GetSender()
 	username := sender.GetUsername()
-	group := sender.GetType() == contacttype.TypeChatroom || sender.GetChatroom() != nil || strings.HasSuffix(username, "@chatroom")
+	group := IsChatroom(sender)
 	if message.GetDirection() != messagetype.DirectionOutbound && (group || message.GetMember() != nil) {
 		return message.GetMember().GetUsername()
 	}
@@ -136,6 +166,11 @@ func actualSenderUsername(message *messagetype.Message) string {
 		return ""
 	}
 	return username
+}
+
+// IsChatroom 通过 SDK 类型、群载荷或 username 判断是否为群联系人
+func IsChatroom(contact *contacttype.Contact) bool {
+	return contact.GetType() == contacttype.TypeChatroom || contact.GetChatroom() != nil || strings.HasSuffix(contact.GetUsername(), "@chatroom")
 }
 
 // Observers 返回按有效优先级和 ID 排序的观察路由
@@ -161,28 +196,79 @@ func (manager *Manager) routes(name string, mode plugintype.SubscribeMode) []Rou
 		if record.state != StateEnabled {
 			continue
 		}
+		var directionMask uint8
+		matched := false
 		for _, subscription := range record.descriptor.GetSubscriptions() {
 			if subscription.GetMode() != mode || !topic.Match(subscription.GetTopic(), name) {
 				continue
 			}
-			metadata := record.descriptor.GetMetadata()
-			route := Route{ID: id, Priority: metadata.GetPriority(), Next: metadata.GetNext(), manager: manager, plugin: record}
-			if config := manager.configs[id]; config != nil {
-				if config.Priority != nil {
-					route.Priority = *config.Priority
-				}
-				if config.Next != nil {
-					route.Next = *config.Next
-				}
-			}
-			routes = append(routes, route)
-			break
+			matched = true
+			directionMask |= subscriptionDirectionMask(subscription.GetDirection())
 		}
+		if !matched {
+			continue
+		}
+
+		metadata := record.descriptor.GetMetadata()
+		route := Route{
+			ID:        id,
+			Kind:      record.kind,
+			Priority:  metadata.GetPriority(),
+			Next:      metadata.GetNext(),
+			Direction: directionFromMask(directionMask),
+			manager:   manager,
+			plugin:    record,
+		}
+		if config := manager.configs[id]; config != nil {
+			if config.Priority != nil {
+				route.Priority = *config.Priority
+			}
+			if config.Next != nil {
+				route.Next = *config.Next
+			}
+		}
+		routes = append(routes, route)
 	}
 	slices.SortFunc(routes, func(left, right Route) int {
 		return cmp.Or(cmp.Compare(left.Priority, right.Priority), cmp.Compare(left.ID, right.ID))
 	})
 	return routes
+}
+
+// subscriptionDirectionMask 返回单条订阅允许的入站和出站方向
+func subscriptionDirectionMask(direction messagetype.Direction) uint8 {
+	const (
+		inboundMask  uint8 = 1 << iota // 订阅允许入站消息
+		outboundMask                   // 订阅允许出站消息
+	)
+	switch direction {
+	case messagetype.DirectionUnspecified, messagetype.DirectionInbound:
+		return inboundMask
+	case messagetype.DirectionOutbound:
+		return outboundMask
+	case messagetype.DirectionMutual:
+		return inboundMask | outboundMask
+	default:
+		return 0
+	}
+}
+
+// directionFromMask 将匹配订阅合并为 SDK 消息方向
+func directionFromMask(mask uint8) messagetype.Direction {
+	const (
+		inboundMask  uint8 = 1 << 0 // 已匹配入站订阅
+		outboundMask uint8 = 1 << 1 // 已匹配出站订阅
+	)
+	switch mask {
+	case inboundMask:
+		return messagetype.DirectionInbound
+	case outboundMask:
+		return messagetype.DirectionOutbound
+	case inboundMask | outboundMask:
+		return messagetype.DirectionMutual
+	default:
+		return messagetype.DirectionUnspecified
+	}
 }
 
 // LookupCommand 查询不带斜杠的主命令或根别名
@@ -199,8 +285,8 @@ func (manager *Manager) LookupCommand(root string) (Route, bool) {
 	if manager.plugins[id] != record {
 		return Route{}, false
 	}
-	route := Route{ID: id, Priority: metadata.GetPriority(), Next: metadata.GetNext(), manager: manager, plugin: record}
-	if config := manager.configs[id]; config != nil {
+	route := Route{ID: id, Kind: record.kind, Priority: metadata.GetPriority(), Next: metadata.GetNext(), manager: manager, plugin: record}
+	if config := manager.configs[id]; record.kind != KindBuiltin && config != nil {
 		if config.Priority != nil {
 			route.Priority = *config.Priority
 		}
@@ -273,11 +359,11 @@ func (route Route) target() (*sdkframe.Client, *Config, error) {
 }
 
 // allows 通过联系人缓存匹配实际发言者，名单查询错误直接返回调用方
-func (manager *Manager) allows(config *Config, message *messagetype.Message, owner string) (bool, error) {
+func (manager *Manager) allows(ctx context.Context, config *Config, message *messagetype.Message, owner string) (bool, error) {
 	if message == nil {
 		return true, nil
 	}
-	username := actualSenderUsername(message)
+	username := SenderUsername(message)
 	if owner != "" && username == owner {
 		return true, nil
 	}
@@ -287,7 +373,7 @@ func (manager *Manager) allows(config *Config, message *messagetype.Message, own
 	}
 	matched := false
 	for _, key := range config.Limits {
-		contact, err := manager.contacts.Resolve(key)
+		contact, err := manager.contacts.Resolve(ctx, key)
 		if err != nil {
 			return false, err
 		}

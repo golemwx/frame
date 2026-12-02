@@ -132,8 +132,22 @@ func TestRoutesRPC(t *testing.T) {
 			t.Fatal(err)
 		}
 		expectRouteReport(t, ctx, recorder.values, "command")
-		if text, err := command.Command(ctx, &commandtype.Invocation{Raw: "/route-echo --help", Message: message}); err != nil || text == "" {
-			t.Fatalf("SDK 帮助文本未返回: %q, %v", text, err)
+		if result, err := command.Command(ctx, &commandtype.Invocation{Raw: "/route-echo --help", Message: message}); err != nil || result.Notice == "" {
+			t.Fatalf("SDK 帮助文本未返回: %#v, %v", result, err)
+		}
+		if result, err := command.Command(ctx, &commandtype.Invocation{Raw: "/route-echo extra", Message: message}); err != nil ||
+			!strings.Contains(result.Notice, "存在多余参数") || !strings.Contains(result.Notice, "用法: /route-echo") {
+			t.Fatalf("SDK 参数帮助未经 Frame 路由成为命令提示: %#v, %v", result, err)
+		}
+		example, ok := manager.LookupCommand("example")
+		if !ok {
+			t.Fatal("真实插件的嵌套示例命令未登记")
+		}
+		if result, err := example.Command(ctx, &commandtype.Invocation{Raw: "/example call", Message: message}); err != nil ||
+			!strings.Contains(result.Notice, "缺少参数 <text>") ||
+			!strings.Contains(result.Notice, "用法: /example call <text>") ||
+			!strings.Contains(result.Notice, "调用载荷文本") {
+			t.Fatalf("嵌套命令缺参应由 SDK 返回统一帮助提示: %#v, %v", result, err)
 		}
 	})
 
@@ -193,8 +207,12 @@ func TestRoutesRPC(t *testing.T) {
 			Sender: &contacttype.Contact{Username: "room@chatroom", Type: contacttype.TypeChatroom},
 			Member: &chatroomtype.Member{Username: "owner"},
 		}}
-		if _, err := route.Command(ctx, trusted); err != nil || trusted.Owner {
-			t.Fatalf("真实管理员应通过且不修改输入: %v", err)
+		if _, err := route.Command(ctx, trusted); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("Route 不得把未确认的 Owner 提升为 true: %v", err)
+		}
+		trusted.Owner = true
+		if _, err := route.Command(ctx, trusted); err != nil || !trusted.Owner {
+			t.Fatalf("经 Router 确认的实际管理员应通过且不修改输入: %v", err)
 		}
 		expectRouteReport(t, ctx, recorder.values, "owner")
 	})

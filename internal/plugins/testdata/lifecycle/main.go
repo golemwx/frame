@@ -18,16 +18,19 @@ import (
 
 // fixtureID 在构建时注入真实测试进程的唯一身份
 var fixtureID = "frame-lifecycle-fixture"
+var fixtureVersion = "initial"
+var fixtureToken string
 
 // settings 为 SDK 提供字段规则和可控的生命周期失败场景
 type settings struct {
-	Token      string `toml:"token" validate:"required"` // 必须由部署配置提供的测试值
-	Count      int    `toml:"count"`                     // 主动配置更新计数
-	FailLoad   bool   `toml:"fail_load"`                 // 是否使加载回调失败
-	FailUnload bool   `toml:"fail_unload"`               // 是否使卸载回调失败
-	FailUpdate bool   `toml:"fail_update"`               // 是否让主动更新后的重新加载失败
-	WaitLoad   bool   `toml:"wait_load"`                 // 是否在加载回调等待取消
-	FailEnable bool   `toml:"fail_enable"`               // 是否使启用回调失败
+	Token       string `toml:"token" validate:"required"` // 必须由部署配置提供的测试值
+	Count       int    `toml:"count"`                     // 主动配置更新计数
+	FailLoad    bool   `toml:"fail_load"`                 // 是否使加载回调失败
+	FailUnload  bool   `toml:"fail_unload"`               // 是否使卸载回调失败
+	FailUpdate  bool   `toml:"fail_update"`               // 是否让主动更新后的重新加载失败
+	WaitLoad    bool   `toml:"wait_load"`                 // 是否在加载回调等待取消
+	FailEnable  bool   `toml:"fail_enable"`               // 是否使启用回调失败
+	FailDisable bool   `toml:"fail_disable"`              // 是否使停用回调失败
 }
 
 // Validate 通过测试进程的同步屏障控制预检及应用阶段的业务校验结果
@@ -46,7 +49,7 @@ func (instance *fixture) Metadata() *plugintype.Metadata {
 	if err := probe("metadata"); err != nil {
 		panic(err)
 	}
-	return &plugintype.Metadata{ID: fixtureID}
+	return &plugintype.Metadata{ID: fixtureID, Version: fixtureVersion}
 }
 
 // OnLoad 回报加载，并执行配置指定的失败或取消场景
@@ -88,8 +91,13 @@ func (instance *fixture) OnEnable(ctx context.Context) error {
 
 // OnDisable 回报启用期资源已排空
 func (instance *fixture) OnDisable(ctx context.Context) error {
-	_, err := instance.Send(ctx, &messagetype.Message{Content: "disable"})
-	return err
+	if _, err := instance.Send(ctx, &messagetype.Message{Content: "disable"}); err != nil {
+		return err
+	}
+	if instance.Config.Snapshot.FailDisable {
+		return status.Error(codes.InvalidArgument, "secret-lifecycle-disable-value")
+	}
+	return nil
 }
 
 // commands 提供配置主动更新和正式快照查询
@@ -143,7 +151,7 @@ func probe(phase string) error {
 
 // main 构造真实 SDK 配置并启动测试插件
 func main() {
-	config, err := plugin.NewConfig(settings{})
+	config, err := plugin.NewConfig(settings{Token: fixtureToken})
 	if err == nil {
 		err = plugin.Serve(&fixture{Config: config})
 	}

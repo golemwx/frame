@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -20,6 +21,65 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
+
+// startTestManager 为插件管理测试登记固定内建命令后启动 Manager
+func startTestManager(t *testing.T, manager *Manager) error {
+	t.Helper()
+	return startTestManagerContext(t, manager, t.Context())
+}
+
+// startTestManagerContext 为插件管理测试登记内建命令并使用指定上下文启动
+func startTestManagerContext(t *testing.T, manager *Manager, ctx context.Context) error {
+	t.Helper()
+	if _, ok := manager.LookupCommand("pm"); !ok {
+		if err := manager.RegisterBuiltins(testBuiltin("pm"), testBuiltin("cm")); err != nil {
+			return err
+		}
+	}
+	return manager.Start(ctx)
+}
+
+// testPMCommandTree 声明测试用 pm 命令
+type testPMCommandTree struct {
+	PM struct{} `cmd:"" name:"pm" scope:"owner"` // pm 测试命令
+}
+
+// testCMCommandTree 声明测试用 cm 命令
+type testCMCommandTree struct {
+	CM struct{} `cmd:"" name:"cm" scope:"owner"` // cm 测试命令
+}
+
+// testOtherCommandTree 声明 ID 不匹配的测试命令
+type testOtherCommandTree struct {
+	Other struct{} `cmd:"" name:"other" scope:"owner"` // 错误根命令
+}
+
+// testBuiltinPlugin 仅实现 SDK 插件元数据与命令声明
+type testBuiltinPlugin struct {
+	id string // 插件 ID
+}
+
+// Metadata 返回测试插件元数据
+func (plugin *testBuiltinPlugin) Metadata() *plugintype.Metadata {
+	return &plugintype.Metadata{ID: plugin.id, Name: "测试内建插件"}
+}
+
+// Commands 返回测试插件的 SDK 命令声明
+func (plugin *testBuiltinPlugin) Commands() any {
+	switch plugin.id {
+	case "pm":
+		return &testPMCommandTree{}
+	case "cm":
+		return &testCMCommandTree{}
+	default:
+		return &testOtherCommandTree{}
+	}
+}
+
+// testBuiltin 构造实现 SDK 插件接口的测试内建插件
+func testBuiltin(id string) BuiltinPlugin {
+	return &testBuiltinPlugin{id: id}
+}
 
 // managerTestOwner 提供尚未绑定 username 的共享管理员身份
 type managerTestOwner struct {
@@ -52,6 +112,66 @@ func TestNew(t *testing.T) {
 	if other.services != manager.services || other.owner != manager.owner ||
 		other.contacts != manager.contacts || other.logger != logger {
 		t.Fatal("构造未复用传入的共享依赖")
+	}
+}
+
+// TestRegisterBuiltins 验证内建注册原子性、生命周期保护及关闭清理
+func TestRegisterBuiltins(t *testing.T) {
+	manager := newManagerTestManager(t)
+	invalid := testBuiltin("other")
+	if err := manager.RegisterBuiltins(testBuiltin("pm"), invalid); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("无效内建组应整体拒绝: %v", err)
+	}
+	if len(manager.List()) != 0 {
+		t.Fatal("内建组验证失败后不得部分登记")
+	}
+	if err := manager.RegisterBuiltins(testBuiltin("pm"), testBuiltin("cm")); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.RegisterBuiltins(testBuiltin("pm"), testBuiltin("cm")); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("重复内建注册应拒绝: %v", err)
+	}
+
+	operations := []func(context.Context, string) error{
+		func(ctx context.Context, id string) error { _, err := manager.Load(ctx, id); return err },
+		manager.Unload, manager.Enable, manager.Disable, manager.Reload,
+	}
+	for _, operation := range operations {
+		for _, id := range []string{"pm", "cm"} {
+			if err := operation(t.Context(), id); status.Code(err) != codes.FailedPrecondition {
+				t.Fatalf("内建 %s 生命周期操作应被拒绝: %v", id, err)
+			}
+		}
+	}
+	if _, err := os.Stat(manager.directory); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("内建生命周期调用不得创建部署目录: %v", err)
+	}
+	if err := os.MkdirAll(manager.directory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(manager.directory, "config.toml"), []byte("[pm]\nenabled = false\n[cm]\nenabled = false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(manager.directory, filename("pm")), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"pm", "cm"} {
+		info, err := manager.Info(id)
+		if err != nil || info.Kind != KindBuiltin || !info.DesiredEnabled || manager.configs[id] != nil {
+			t.Fatalf("部署配置或文件覆盖了内建插件 %s: %#v, %v", id, info, err)
+		}
+	}
+	if err := manager.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(manager.List()) != 0 {
+		t.Fatal("关闭 Manager 后内建记录应清除")
+	}
+	if err := manager.Close(t.Context()); err != nil {
+		t.Fatalf("重复关闭应等待同一结果: %v", err)
 	}
 }
 
@@ -270,5 +390,13 @@ func newManagerTestManager(t *testing.T) *Manager {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if manager.watchDone == nil {
+			return
+		}
+		if err := manager.Close(context.Background()); err != nil {
+			t.Errorf("关闭测试管理器: %v", err)
+		}
+	})
 	return manager
 }

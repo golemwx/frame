@@ -15,12 +15,12 @@ import (
 
 // Config 保存插件公共选项和业务配置，可直接进行 TOML 编解码
 type Config struct {
-	Enabled   *bool          `toml:"enabled,omitempty"`                                                   // 是否启用，nil 使用 true
-	Priority  *int32         `toml:"priority,omitempty"`                                                  // 路由优先级，nil 使用元数据值
-	Next      *bool          `toml:"next,omitempty"`                                                      // 消费成功后是否继续，nil 使用元数据值
-	LimitMode *string        `toml:"limit_mode,omitempty" validate:"omitempty,oneof=blacklist whitelist"` // 名单模式，nil 使用 blacklist
-	Limits    []string       `toml:"limits,omitempty" validate:"dive,required"`                           // 限制名单 key
-	Config    map[string]any `toml:"config" validate:"-"`                                                 // 插件自有业务配置
+	Enabled   *bool          `toml:"enabled,omitempty"`                                             // 是否启用，nil 使用 true
+	Priority  *int32         `toml:"priority,omitempty"`                                            // 路由优先级，nil 使用元数据值
+	Next      *bool          `toml:"next,omitempty"`                                                // 消费成功后是否继续，nil 使用元数据值
+	LimitMode *string        `toml:"mode,omitempty" validate:"omitempty,oneof=blacklist whitelist"` // 名单模式，nil 使用 blacklist
+	Limits    []string       `toml:"limits,omitempty" validate:"dive,required"`                     // 限制名单 key
+	Config    map[string]any `toml:"config" validate:"-"`                                           // 插件自有业务配置
 }
 
 // readConfig 解码并校验部署文件中的所有插件配置
@@ -97,6 +97,36 @@ func (manager *Manager) writeConfig(configs map[string]*Config) error {
 		return fmt.Errorf("替换插件配置文件 %q: %w", configPath, err)
 	}
 	return nil
+}
+
+// writeDefaultConfig 在磁盘缺少业务表时写入模板，不覆盖并行编辑的配置和公共选项
+func (manager *Manager) writeDefaultConfig(id string, defaults map[string]any) error {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+
+	data, err := os.ReadFile(filepath.Join(manager.directory, "config.toml"))
+	if err != nil {
+		return fmt.Errorf("读取插件配置以补充默认值: %w", err)
+	}
+	document := make(map[string]map[string]any)
+	if err := toml.Unmarshal(data, &document); err != nil {
+		return fmt.Errorf("解码插件配置以补充默认值: %w", configDecodeError(err))
+	}
+	if section := document[id]; section != nil {
+		if _, exists := section["config"]; exists {
+			return nil
+		}
+	}
+
+	configs, err := manager.readConfig()
+	if err != nil {
+		return err
+	}
+	if configs[id] == nil {
+		configs[id] = &Config{}
+	}
+	configs[id].Config = defaults
+	return manager.writeConfig(configs)
 }
 
 // saveEnabled 持锁更新磁盘与内存中的启用策略

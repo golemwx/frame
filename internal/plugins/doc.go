@@ -1,2 +1,2 @@
-// Package plugins 管理插件部署、SDK 客户端生命周期、配置保存和可调用路由
+// Package plugins 管理插件部署、SDK 生命周期、mode/limits 名单策略及配置文件自动应用
 package plugins

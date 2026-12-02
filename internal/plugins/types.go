@@ -5,8 +5,10 @@ import (
 
 	"github.com/golemwx/frame/internal/cache"
 	sdkframe "github.com/golemwx/sdk/frame"
+	sdkplugin "github.com/golemwx/sdk/plugin"
 	capabilitytype "github.com/golemwx/sdk/types/capability"
 	commandtype "github.com/golemwx/sdk/types/command"
+	messagetype "github.com/golemwx/sdk/types/message"
 	plugintype "github.com/golemwx/sdk/types/plugin"
 )
 
@@ -25,6 +27,9 @@ type Options struct {
 
 // plugin 保存一次插件进程连接的运行状态，由 Manager 单向管理
 type plugin struct {
+	kind            Kind                   // 插件来源
+	builtin         BuiltinPlugin          // 内建插件实现
+	builtinCommands *builtinCommandSet     // 从内建插件声明构造的本地命令执行器
 	descriptor      *plugintype.Descriptor // SDK 描述，只读保存
 	client          *sdkframe.Client       // 当前连接，关闭完成后置 nil
 	state           State                  // 实际生命周期状态
@@ -33,6 +38,27 @@ type plugin struct {
 	savedNotApplied bool                   // 新配置已保存或接受，尚未成功应用
 	lastOperation   string                 // 最近一次管理或配置操作
 	lastError       string                 // 不含配置值的最近一次诊断
+}
+
+// Kind 区分内建和外部插件来源
+type Kind uint8
+
+const (
+	KindThirdParty Kind = iota // 未经官方发行清单确认的外部插件
+	KindBuiltin                // 由 Frame 启动前注册的内建插件
+	KindOfficial               // 匹配官方发行清单的外部插件
+)
+
+// CommandResult 保存一次命令待发送的用法提示或业务消息，两者互斥
+type CommandResult struct {
+	Notice  string               // 帮助或用法提示
+	Message *messagetype.Message // 文本或聊天记录的业务载荷
+}
+
+// BuiltinPlugin 声明由 Frame 进程内构造的 SDK 插件
+type BuiltinPlugin interface {
+	sdkplugin.Plugin
+	sdkplugin.CommandProvider
 }
 
 // State 记录插件最近一次已知的生命周期状态，不代表实时健康
@@ -58,6 +84,7 @@ const (
 // Info 提供不含业务配置的插件管理快照
 type Info struct {
 	ID                       string                     // 精确插件标识
+	Kind                     Kind                       // 插件来源
 	File                     string                     // 根据 ID 推导的规范文件名
 	Metadata                 *plugintype.Metadata       // 安全元数据副本
 	Subscriptions            []*plugintype.Subscription // 订阅清单副本
@@ -77,6 +104,6 @@ type Info struct {
 // Result 记录一次批量管理中的单插件结果
 type Result struct {
 	ID        string // 本次处理的插件标识
-	Operation string // 操作名称，配置重载使用 reload-config
+	Operation string // 内部配置应用的诊断名称，不是聊天命令
 	Error     error  // 单项失败原因，nil 代表该项完成
 }

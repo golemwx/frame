@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"context"
 	"log/slog"
 	"path/filepath"
 	"reflect"
@@ -32,10 +33,12 @@ type Manager struct {
 	closing  bool               // 是否已经开始关闭
 	managing bool               // 是否有控制流程占有全局管理入口
 
-	controlGate  chan struct{}  // 容量一的可取消管理入口，发送令牌占用，接收令牌释放
-	cleanupTasks sync.WaitGroup // 跟踪回调触发的异步清理
-	closeDone    chan struct{}  // 首次关闭与清理全部完成的通知
-	closeErr     error          // 首次关闭的汇总结果
+	controlGate  chan struct{}      // 容量一的可取消管理入口，发送令牌占用，接收令牌释放
+	cleanupTasks sync.WaitGroup     // 跟踪回调触发的异步清理
+	watchCancel  context.CancelFunc // 停止唯一的配置文件轮询任务
+	watchDone    chan struct{}      // 配置文件轮询任务的退出通知
+	closeDone    chan struct{}      // 首次关闭与清理全部完成的通知
+	closeErr     error              // 首次关闭的汇总结果
 }
 
 // New 使用绝对插件目录和唯一 SDK 服务构造管理器，不启动插件
@@ -108,7 +111,7 @@ func (manager *Manager) Info(id string) (Info, error) {
 	metadata := descriptor.GetMetadata()
 	info := Info{
 		ID:                       id,
-		File:                     filename(id),
+		Kind:                     record.kind,
 		Metadata:                 proto.CloneOf(metadata),
 		Commands:                 proto.CloneOf(descriptor.GetCommands()),
 		HasConfig:                descriptor.GetHasConfig(),
@@ -121,13 +124,16 @@ func (manager *Manager) Info(id string) (Info, error) {
 		LastOperation:            record.lastOperation,
 		LastError:                record.lastError,
 	}
+	if record.kind != KindBuiltin {
+		info.File = filename(id)
+	}
 	for _, subscription := range descriptor.GetSubscriptions() {
 		info.Subscriptions = append(info.Subscriptions, proto.CloneOf(subscription))
 	}
 	for _, capability := range descriptor.GetCapabilities() {
 		info.Capabilities = append(info.Capabilities, proto.CloneOf(capability))
 	}
-	if config := manager.configs[id]; config != nil {
+	if config := manager.configs[id]; record.kind != KindBuiltin && config != nil {
 		if config.Enabled != nil {
 			info.DesiredEnabled = *config.Enabled
 		}

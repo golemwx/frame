@@ -1,12 +1,15 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -27,7 +30,7 @@ func TestStartPreparation(t *testing.T) {
 	if err := os.WriteFile(configPath, invalid, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.Start(t.Context()); err == nil || manager.started {
+	if err := startTestManager(t, manager); err == nil || manager.started {
 		t.Fatalf("坏配置不应登记 started: %v", err)
 	}
 	data, err := os.ReadFile(configPath)
@@ -37,19 +40,19 @@ func TestStartPreparation(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte("[uninstalled]\nenabled = false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.Start(t.Context()); err != nil {
+	if err := startTestManager(t, manager); err != nil {
 		t.Fatal(err)
 	}
-	if len(manager.List()) != 0 || manager.configs["uninstalled"] == nil {
+	if len(manager.List()) != 2 || manager.configs["uninstalled"] == nil {
 		t.Fatal("未安装配置应保留，但不能产生运行记录")
 	}
-	if err := manager.Start(t.Context()); status.Code(err) != codes.FailedPrecondition {
+	if err := startTestManager(t, manager); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("重复 Start 应拒绝: %v", err)
 	}
 
 	t.Run("创建缺少目录与空文件", func(t *testing.T) {
 		other := newManagerTestManager(t)
-		if err := other.Start(t.Context()); err != nil {
+		if err := startTestManager(t, other); err != nil {
 			t.Fatal(err)
 		}
 		data, err := os.ReadFile(filepath.Join(other.directory, "config.toml"))
@@ -57,6 +60,23 @@ func TestStartPreparation(t *testing.T) {
 			t.Fatalf("默认部署文件应为空: %q, %v", data, err)
 		}
 	})
+}
+
+// TestStartReportsNoExternalPlugins 验证只装有内建插件时仍记录启动摘要
+func TestStartReportsNoExternalPlugins(t *testing.T) {
+	manager := newManagerTestManager(t)
+	var logs bytes.Buffer
+	manager.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	if err := startTestManager(t, manager); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{"启动插件管理器", "directory=", "builtins=pm,cm", "插件管理器启动完成",
+		"discovered=0", "enabled=0", "disabled=0", "failed=0", "skipped=0"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("缺少启动日志字段 %q: %s", want, logs.String())
+		}
+	}
 }
 
 // TestDiscover 验证规范名称、排序、文件类型及平台可执行要求
@@ -102,7 +122,7 @@ func TestDiscover(t *testing.T) {
 // TestLifecycleBoundaries 验证路径越界、取消、未知记录及无连接卸载
 func TestLifecycleBoundaries(t *testing.T) {
 	manager := newManagerTestManager(t)
-	if err := manager.Start(t.Context()); err != nil {
+	if err := startTestManager(t, manager); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"../../escape", "nested/plugin"} {

@@ -23,10 +23,16 @@ func (manager *Manager) Start(ctx context.Context) error {
 	defer manager.release()
 	manager.mu.RLock()
 	started := manager.started
+	registered := manager.commands["pm"] != nil && manager.commands["cm"] != nil
 	manager.mu.RUnlock()
 	if started {
 		return status.Error(codes.FailedPrecondition, "插件管理器已经启动")
 	}
+	if !registered {
+		return status.Error(codes.FailedPrecondition, "尚未登记内建插件")
+	}
+
+	manager.logger.InfoContext(ctx, "启动插件管理器", "directory", manager.directory, "builtins", "pm,cm")
 
 	// 插件配置与二进制共用部署目录
 	if err := os.MkdirAll(manager.directory, 0o755); err != nil {
@@ -48,6 +54,12 @@ func (manager *Manager) Start(ctx context.Context) error {
 	manager.mu.Lock()
 	configs, err := manager.readConfig()
 	if err == nil {
+		for _, id := range []string{"pm", "cm"} {
+			if configs[id] != nil {
+				manager.logger.WarnContext(ctx, "忽略与内建插件同 ID 的部署配置", "plugin", id)
+				delete(configs, id)
+			}
+		}
 		manager.configs = configs
 	}
 	manager.mu.Unlock()
@@ -66,25 +78,59 @@ func (manager *Manager) Start(ctx context.Context) error {
 
 	// 标记生命周期，加载插件
 	manager.mu.Lock()
+	if manager.closing {
+		manager.mu.Unlock()
+		return status.Error(codes.FailedPrecondition, "插件管理器正在关闭")
+	}
 	manager.started = true
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
+	manager.watchCancel = cancelWatch
+	manager.watchDone = make(chan struct{})
+	go manager.watchConfig(watchCtx)
 	manager.mu.Unlock()
 
+	var enabled, disabled, failed, skipped int
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if isBuiltinID(id) {
+			skipped++
+			manager.logger.WarnContext(ctx, "跳过与内建插件同 ID 的部署文件", "plugin", id)
+			continue
+		}
 
-		if _, err := manager.startPlugin(ctx, id, configs[id], "start"); err != nil {
-			manager.logger.ErrorContext(ctx, "插件启动失败", "plugin", id, "code", status.Code(err).String())
+		config := configs[id]
+		if _, err := manager.startPlugin(ctx, id, config, "start"); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			failed++
+			// startPlugin 已过滤插件返回的原始错误，只保留失败阶段和状态码
+			failure := status.Convert(err)
+			manager.logger.ErrorContext(ctx, "插件启动失败", "plugin", id, "code", failure.Code().String(), "reason", failure.Message())
+			continue
+		}
+		if config != nil && config.Enabled != nil && !*config.Enabled {
+			disabled++
+			manager.logger.InfoContext(ctx, "插件已加载，未启用", "plugin", id)
+		} else {
+			enabled++
+			manager.logger.InfoContext(ctx, "插件已加载并启用", "plugin", id)
 		}
 	}
-	return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	manager.logger.InfoContext(ctx, "插件管理器启动完成", "discovered", len(ids), "enabled", enabled,
+		"disabled", disabled, "failed", failed, "skipped", skipped)
+	return nil
 }
 
 // Load 重新读取磁盘目标配置并按精确 ID 创建插件进程
 func (manager *Manager) Load(ctx context.Context, id string) (Info, error) {
-	if id == "" {
-		return Info{}, status.Error(codes.InvalidArgument, "插件 ID 不能为空")
+	if err := checkExternalID(id); err != nil {
+		return Info{}, err
 	}
 	if err := manager.acquire(ctx, id); err != nil {
 		return Info{}, err
@@ -117,8 +163,8 @@ func (manager *Manager) Load(ctx context.Context, id string) (Info, error) {
 
 // Unload 关闭指定插件并清除内存记录，保留二进制和磁盘配置
 func (manager *Manager) Unload(ctx context.Context, id string) error {
-	if id == "" {
-		return status.Error(codes.InvalidArgument, "插件 ID 不能为空")
+	if err := checkExternalID(id); err != nil {
+		return err
 	}
 	if err := manager.acquire(ctx, id); err != nil {
 		return err
@@ -144,10 +190,10 @@ func (manager *Manager) Unload(ctx context.Context, id string) error {
 	return err
 }
 
-// Reload 关闭已登记的故障连接，使用已接受配置创建新记录
+// Reload 关闭已登记的插件进程，再从部署路径启动新进程
 func (manager *Manager) Reload(ctx context.Context, id string) error {
-	if id == "" {
-		return status.Error(codes.InvalidArgument, "插件 ID 不能为空")
+	if err := checkExternalID(id); err != nil {
+		return err
 	}
 	if err := manager.acquire(ctx, id); err != nil {
 		return err
@@ -160,9 +206,11 @@ func (manager *Manager) Reload(ctx context.Context, id string) error {
 		manager.mu.Unlock()
 		return status.Error(codes.NotFound, "插件未登记")
 	}
-	if previous.state != StateAwaitingConfig && previous.state != StateFailed {
+	switch previous.state {
+	case StateAwaitingConfig, StateFailed, StateLoaded, StateEnabled:
+	default:
 		manager.mu.Unlock()
-		return status.Error(codes.FailedPrecondition, "仅可重载等待配置或故障插件")
+		return status.Error(codes.FailedPrecondition, "插件当前状态不支持重载")
 	}
 	config := manager.configs[id]
 	previous.lastOperation = "reload"
@@ -309,6 +357,19 @@ func (manager *Manager) preparePlugin(ctx context.Context, id string, record *pl
 			if err != nil {
 				return "check-config", true, err
 			}
+		} else {
+			candidate := Config{}
+			if config != nil {
+				candidate = *config
+			}
+			candidate.Config = make(map[string]any)
+			if err := toml.Unmarshal(data, &candidate.Config); err != nil {
+				return "describe", false, configDecodeError(err)
+			}
+			if err := manager.writeDefaultConfig(id, candidate.Config); err != nil {
+				return "save-config", false, err
+			}
+			config = &candidate
 		}
 		err = manager.control(ctx, func(request context.Context) error {
 			_, checkErr := client.CheckConfig(request, data)

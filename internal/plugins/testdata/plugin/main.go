@@ -54,10 +54,11 @@ func (instance *fixture) OnConsume(ctx context.Context, event *eventtype.Event) 
 
 // commands 声明普通、管理员、失败与等待命令
 type commands struct {
-	Echo  echoCommand        `cmd:"" name:"route-echo" aliases:"route-e"` // 普通回报命令
-	Owner ownerCommand       `cmd:"" name:"route-owner" scope:"owner"`    // 管理员身份验证命令
-	Fail  unavailableCommand `cmd:"" name:"route-fail"`                   // 下游故障模拟命令
-	Wait  waitCommand        `cmd:"" name:"route-wait"`                   // 取消传播验证命令
+	Echo    echoCommand        `cmd:"" name:"route-echo" aliases:"route-e"` // 普通回报命令
+	Owner   ownerCommand       `cmd:"" name:"route-owner" scope:"owner"`    // 管理员身份验证命令
+	Fail    unavailableCommand `cmd:"" name:"route-fail"`                   // 下游故障模拟命令
+	Wait    waitCommand        `cmd:"" name:"route-wait"`                   // 取消传播验证命令
+	Example exampleCommand     `cmd:"" name:"example"`                      // 嵌套参数帮助验证命令
 }
 
 // Commands 返回结构体命令声明
@@ -69,6 +70,22 @@ type echoCommand struct{}
 // Run 通过反向 RPC 回报命令投递
 func (command *echoCommand) Run(ctx context.Context, instance *fixture) error {
 	_, err := instance.Send(ctx, &messagetype.Message{Content: "command"})
+	return err
+}
+
+// exampleCommand 声明 /example 前缀和 call 子命令
+type exampleCommand struct {
+	Call exampleCallCommand `cmd:"" name:"call" help:"调用示例能力"` // 必需文本参数
+}
+
+// exampleCallCommand 保存 call 子命令文本
+type exampleCallCommand struct {
+	Text string `arg:"" help:"调用载荷文本"` // 能力请求载荷
+}
+
+// Run 在提供文本参数后回报子命令已执行
+func (command *exampleCallCommand) Run(ctx context.Context, instance *fixture) error {
+	_, err := instance.Send(ctx, &messagetype.Message{Content: "example-call:" + command.Text})
 	return err
 }
 

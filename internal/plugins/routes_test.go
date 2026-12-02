@@ -79,6 +79,36 @@ func TestRouteQueries(t *testing.T) {
 	}
 }
 
+// TestRouteSubscriptionDirection 验证重叠主题订阅合并消息方向
+func TestRouteSubscriptionDirection(t *testing.T) {
+	manager := newManagerTestManager(t)
+	inbound := messagetype.DirectionInbound.Enum()
+	outbound := messagetype.DirectionOutbound.Enum()
+	mutual := messagetype.DirectionMutual.Enum()
+	manager.plugins["combined"] = &plugin{state: StateEnabled, descriptor: &plugintype.Descriptor{
+		Metadata: &plugintype.Metadata{ID: "combined"},
+		Subscriptions: []*plugintype.Subscription{
+			{Mode: plugintype.SubscribeModeObserver, Topic: topic.MessageAll, Direction: outbound},
+			{Mode: plugintype.SubscribeModeObserver, Topic: topic.MessageText, Direction: inbound},
+			{Mode: plugintype.SubscribeModeConsumer, Topic: topic.MessageText, Direction: mutual},
+		},
+	}}
+	manager.plugins["default"] = &plugin{state: StateEnabled, descriptor: &plugintype.Descriptor{
+		Metadata:      &plugintype.Metadata{ID: "default"},
+		Subscriptions: []*plugintype.Subscription{{Mode: plugintype.SubscribeModeObserver, Topic: topic.MessageText}},
+	}}
+
+	observers := manager.Observers(topic.MessageText)
+	if len(observers) != 2 || observers[0].ID != "combined" || observers[0].Direction != messagetype.DirectionMutual ||
+		observers[1].ID != "default" || observers[1].Direction != messagetype.DirectionInbound {
+		t.Fatalf("观察订阅方向合并错误: %+v", observers)
+	}
+	consumers := manager.Consumers(topic.MessageText)
+	if len(consumers) != 1 || consumers[0].Direction != messagetype.DirectionMutual {
+		t.Fatalf("消费订阅方向读取错误: %+v", consumers)
+	}
+}
+
 // TestActualSenderUsername 验证发言者解析在名单与命令授权之间保持一致
 func TestActualSenderUsername(t *testing.T) {
 	tests := []struct {
@@ -139,8 +169,8 @@ func TestActualSenderUsername(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if actual := actualSenderUsername(test.message); actual != test.expected {
-				t.Fatalf("actualSenderUsername() = %q，期望 %q", actual, test.expected)
+			if actual := SenderUsername(test.message); actual != test.expected {
+				t.Fatalf("SenderUsername() = %q，期望 %q", actual, test.expected)
 			}
 		})
 	}
@@ -356,7 +386,7 @@ func TestAllows(t *testing.T) {
 			if test.mode != "" {
 				config.LimitMode = &test.mode
 			}
-			allowed, err := manager.allows(config, test.message, test.owner)
+			allowed, err := manager.allows(t.Context(), config, test.message, test.owner)
 			if allowed != test.allowed || !errors.Is(err, test.err) {
 				t.Fatalf("allows() = %v, %v，期望 %v, %v", allowed, err, test.allowed, test.err)
 			}

@@ -15,7 +15,7 @@ import (
 // TestSaveConfigIsolation 验证业务保存保留磁盘其他段和内存已接受的公共字段
 func TestSaveConfigIsolation(t *testing.T) {
 	manager := newManagerTestManager(t)
-	if err := manager.Start(t.Context()); err != nil {
+	if err := startTestManager(t, manager); err != nil {
 		t.Fatal(err)
 	}
 	priority := int32(7)
@@ -54,7 +54,7 @@ func TestSaveConfigIsolation(t *testing.T) {
 // TestCallbacksCancellation 验证失败通知不释放他人的入口、旧回调不能保存新记录
 func TestCallbacksCancellation(t *testing.T) {
 	manager := newManagerTestManager(t)
-	if err := manager.Start(t.Context()); err != nil {
+	if err := startTestManager(t, manager); err != nil {
 		t.Fatal(err)
 	}
 	record := &plugin{descriptor: &plugintype.Descriptor{HasConfig: true}, state: StateEnabled, pending: true}
