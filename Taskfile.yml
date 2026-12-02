@@ -1,0 +1,47 @@
+version: '3'
+
+env:
+  GOWORK: 'off'
+  GOFLAGS: ''
+
+tasks:
+  fmt:
+    desc: 格式化共享模块和两个接入模块
+    cmds:
+      - go fmt ./...
+      - cmd: go fmt ./...
+        dir: adapters/http
+      - cmd: go fmt ./...
+        dir: adapters/lib
+  test:shared:
+    desc: 测试共享模块
+    cmds:
+      - go test -mod=readonly ./...
+  test:web:
+    desc: 测试 HTTP 接入模块
+    dir: adapters/http
+    cmds:
+      - go test -mod=readonly ./...
+  test:lib:
+    desc: 测试 Lib 接入模块，真实实现需要私有 Core 权限
+    dir: adapters/lib
+    env:
+      GOLANG_PROTOBUF_REGISTRATION_CONFLICT: panic
+    cmds:
+      - go test -mod=readonly -tags=h264,hevc ./...
+  check:web:
+    desc: 测试公开路径的共享模块和 HTTP 模块
+    deps: [test:shared, test:web]
+  check:
+    desc: 检查三个模块
+    deps: [test:shared, test:web, test:lib]
+  build:web:
+    desc: 构建默认 Web 入口
+    dir: adapters/http
+    cmds:
+      - go build -mod=readonly -trimpath -o ../../build/frame-web{{exeExt}} .
+  build:lib:
+    desc: 构建 Lib 入口，真实实现需要私有 Core 权限
+    dir: adapters/lib
+    cmds:
+      - go build -mod=readonly -trimpath -tags=h264,hevc -o ../../build/frame-lib{{exeExt}} .

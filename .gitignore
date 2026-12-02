@@ -28,6 +28,21 @@ go.work.sum
 # env file
 .env
 
+# Frame 构建产物和本地运行资料
+/build/
+/data/
+/plugins/
+/.run/
+/adapters/http/data/
+/adapters/http/plugins/
+/adapters/http/.run/
+/adapters/lib/data/
+/adapters/lib/plugins/
+/adapters/lib/.run/
+/internal/plugins/.run/
+
 # Editor/IDE
-# .idea/
-# .vscode/
+.idea/
+.vscode/
+.awb/
+.claude/
