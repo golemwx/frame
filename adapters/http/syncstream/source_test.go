@@ -174,7 +174,7 @@ func (c *collector) next(t *testing.T) coreport.Event {
 }
 
 // nextID 等待下一条新消息并返回其 NewID
-func (c *collector) nextID(t *testing.T) int64 {
+func (c *collector) nextID(t *testing.T) uint64 {
 	t.Helper()
 
 	event := c.next(t)
@@ -227,7 +227,7 @@ func waitFor(t *testing.T, what string, condition func() bool) {
 func TestStartDeliversFrames(t *testing.T) {
 	var requests atomic.Int32
 
-	source, _ := newSource(t, func(w http.ResponseWriter, r *http.Request) {
+	source, logs := newSource(t, func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 
 		if r.Method != http.MethodGet || r.URL.Path != "/api/message/sync" {
@@ -261,7 +261,7 @@ func TestStartDeliversFrames(t *testing.T) {
 	events := newCollector()
 	start(t, source, events.sink)
 
-	for _, want := range []int64{9223372036854775807, 2, 3, 5} {
+	for _, want := range []uint64{9223372036854775807, 2, 3, 5} {
 		if got := events.nextID(t); got != want {
 			t.Fatalf("消息 ID 为 %d，期望 %d", got, want)
 		}
@@ -270,6 +270,9 @@ func TestStartDeliversFrames(t *testing.T) {
 	events.requireNone(t)
 	if requests.Load() != 1 {
 		t.Fatalf("健康的流不应重连: %d", requests.Load())
+	}
+	if output := logs.String(); strings.Count(output, "Core 消息同步流已连接") != 1 {
+		t.Fatalf("握手和心跳应只记录一次连接成功: %s", output)
 	}
 }
 
@@ -396,7 +399,7 @@ func TestStartReconnects(t *testing.T) {
 	events := newCollector()
 	start(t, source, events.sink)
 
-	for _, want := range []int64{1, 2} {
+	for _, want := range []uint64{1, 2} {
 		if got := events.nextID(t); got != want {
 			t.Fatalf("消息 ID 为 %d，期望 %d", got, want)
 		}
@@ -558,7 +561,7 @@ func TestStartIgnoresBackpressureAsIdle(t *testing.T) {
 		return events.sink(ctx, event)
 	})
 
-	for _, want := range []int64{1, 2} {
+	for _, want := range []uint64{1, 2} {
 		if got := events.nextID(t); got != want {
 			t.Fatalf("消息 ID 为 %d，期望 %d", got, want)
 		}

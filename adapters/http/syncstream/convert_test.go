@@ -27,7 +27,7 @@ func mustConvert(t *testing.T, payload string) coreport.Event {
 // TestConvertMessage 验证新消息保留精确 ID、wrapper 文本和完整来源
 func TestConvertMessage(t *testing.T) {
 	event := mustConvert(t, `{"type":"sync::new_message","data":{
-		"id":2147483647,"new_id":9223372036854775807,
+		"id":2147483647,"new_id":18446744073709551615,
 		"sender":{"value":"wxid_a"},"receiver":{"value":"wxid_b"},
 		"type":49,"content":{"value":"<msg/>"},"create_time":1700000000,
 		"source":"<msgsource/>","push_content":"A: hi","sequence":4294967295,
@@ -39,7 +39,7 @@ func TestConvertMessage(t *testing.T) {
 	}
 
 	// 64 位 ID 不能经过 float64 丢失精度
-	if message.ID != 2147483647 || message.NewID != 9223372036854775807 {
+	if message.ID != 2147483647 || message.NewID != 18446744073709551615 {
 		t.Fatalf("消息 ID 不精确: %d %d", message.ID, message.NewID)
 	}
 	if message.Sender != "wxid_a" || message.Receiver != "wxid_b" || message.Type != 49 {
@@ -194,7 +194,7 @@ func TestConvertRejectsMalformed(t *testing.T) {
 		{"消息缺少发送者", `{"type":"sync::new_message","data":{"id":1,"content":{"value":"` + secret + `"}}}`, "缺少必要身份字段"},
 		{"消息缺少 ID", `{"type":"sync::new_message","data":{"sender":{"value":"wxid_a"}}}`, "缺少必要身份字段"},
 		{"ID 是小数", `{"type":"sync::new_message","data":{"id":1.5,"sender":{"value":"wxid_a"}}}`, "字段 id 无法解码为 int32"},
-		{"ID 是字符串", `{"type":"sync::new_message","data":{"new_id":"` + secret + `","sender":{"value":"wxid_a"}}}`, "字段 new_id 无法解码为 int64"},
+		{"ID 是字符串", `{"type":"sync::new_message","data":{"new_id":"` + secret + `","sender":{"value":"wxid_a"}}}`, "字段 new_id 无法解码为 uint64"},
 		{"联系人缺少用户名", `{"type":"sync::modify_contact","data":{"nickname":{"value":"` + secret + `"}}}`, "缺少必要身份字段"},
 		{"删除缺少用户名", `{"type":"sync::delete_contact","data":{"scene":1}}`, "缺少必要身份字段"},
 		{"开关缺少 ID", `{"type":"sync::function_switch","data":{"value":1}}`, "缺少必要身份字段"},

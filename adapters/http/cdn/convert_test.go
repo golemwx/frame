@@ -53,7 +53,7 @@ func TestVideoFields(t *testing.T) {
 
 // TestOptionalFields 验证缺失字段不会被填成零资源或伪造缩略图
 func TestOptionalFields(t *testing.T) {
-	image := fromImage(&coreport.CDNImageData{})
+	image := fromImage(&coreport.CDNImageData{}, coreport.UploadChat)
 	video := fromVideo(&coreport.CDNVideoData{})
 	file := fromFile(&coreport.UploadFileData{})
 	momentsImage := fromMomentsImage(&coreport.UploadMomentsImageData{})
@@ -64,3 +64,29 @@ func TestOptionalFields(t *testing.T) {
 		}
 	}
 }
+
+// TestImageThumbnailProjectionByPurpose 验证聊天缩略图元数据与记录独立缩略图的区别
+func TestImageThumbnailProjectionByPurpose(t *testing.T) {
+	data := &coreport.CDNImageData{
+		FileID: stringPointer("image"), AESKey: stringPointer("image-key"), FileSize: uint32Pointer(12),
+		ThumbSize: uint32Pointer(3), ThumbMD5: stringPointer("thumb-md5"), ThumbWidth: uint32Pointer(2), ThumbHeight: uint32Pointer(1),
+	}
+	chat := fromImage(data, coreport.UploadChat)
+	if chat.Thumb != nil {
+		t.Fatalf("聊天图片缩略图不应被投影为独立资源：%+v", chat.Thumb)
+	}
+	if chat.Image == nil || chat.Image.ThumbSize == nil || *chat.Image.ThumbSize != 3 {
+		t.Fatalf("原始 Core 响应丢失：%+v", chat.Image)
+	}
+
+	record := fromImage(data, coreport.UploadRecord)
+	if record.Thumb == nil || record.Thumb.FileID != nil {
+		t.Fatalf("记录图片的残缺独立缩略图未保留：%+v", record.Thumb)
+	}
+}
+
+// stringPointer 创建测试字符串指针
+func stringPointer(value string) *string { return &value }
+
+// uint32Pointer 创建测试无符号整数指针
+func uint32Pointer(value uint32) *uint32 { return &value }

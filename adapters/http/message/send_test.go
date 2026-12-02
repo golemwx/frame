@@ -69,7 +69,7 @@ func TestSendJSON(t *testing.T) {
 		{"链接", "link", `{"receiver":"r","title":"t","desc":"d","url":"https://invalid.local/a?x=1&b=2","thumb_url":"thumb"}`, `{}`, func(c *Client) (coreport.SendResult, error) {
 			return c.SendLink(context.Background(), "r", "t", "d", "https://invalid.local/a?x=1&b=2", "thumb")
 		}, func(r coreport.SendResult) bool { return r.App != nil }},
-		{"音乐", "music", `{"receiver":"r","title":"t","desc":"d","url":"url","data_url":"data","album_url":"album","lyric":"line\nline","mid":"mid","statextstr":"state","app_id":"app","app_name":"name","app_version":54}`, `{}`, func(c *Client) (coreport.SendResult, error) {
+		{"音乐", "music", `{"receiver":"r","song":"t","singer":"d","link":"url","url":"data","cover":"album","lyric":"line\nline","mid":"mid","app":{"id":"app","name":"name","version":54}}`, `{}`, func(c *Client) (coreport.SendResult, error) {
 			return c.SendMusic(context.Background(), "r", coreport.Music{Title: "t", Description: "d", URL: "url", DataURL: "data", AlbumURL: "album", Lyric: "line\nline", MID: "mid", Statextstr: "state", AppID: "app", AppName: "name", AppVersion: 54})
 		}, func(r coreport.SendResult) bool { return r.App != nil }},
 		{"位置", "position", `{"receiver":"r","label":"label","name":"name","lon":113.25,"lat":23.75,"scale":15.5}`, `{}`, func(c *Client) (coreport.SendResult, error) {

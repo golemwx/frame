@@ -266,6 +266,43 @@ func TestDownloadToJSONAttachment(t *testing.T) {
 	}
 }
 
+// TestDownloadToEmptyResponse 验证没有下载标头的空响应不能被当成成功
+func TestDownloadToEmptyResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name       string // 场景名称
+		status     int    // HTTP 状态
+		attachment bool   // 是否明确声明为空附件
+	}{
+		{name: "空响应", status: http.StatusOK},
+		{name: "无内容", status: http.StatusNoContent},
+		{name: "空附件", status: http.StatusOK, attachment: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				if tc.attachment {
+					w.Header().Set("Content-Disposition", `attachment; filename="empty.txt"`)
+				}
+				w.WriteHeader(tc.status)
+			})
+			var target bytes.Buffer
+			err := client.DownloadTo(t.Context(), "/api/cdn/download/file", nil, &target)
+			if tc.attachment {
+				if err != nil {
+					t.Fatalf("合法空附件被拒绝: %v", err)
+				}
+			} else {
+				failure := requireError(t, err, coreport.ErrorMalformedResponse)
+				if failure.HTTPStatus != tc.status {
+					t.Errorf("HTTP 状态为 %d，期望 %d", failure.HTTPStatus, tc.status)
+				}
+			}
+			if target.Len() != 0 {
+				t.Errorf("空响应不应写入目标")
+			}
+		})
+	}
+}
+
 // TestDownloadToStatusError 验证非 2xx 状态不写入目标
 func TestDownloadToStatusError(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {

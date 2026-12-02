@@ -57,9 +57,23 @@ func (c *Client) SendLink(ctx context.Context, receiver, title, description, url
 	return c.sendJSON(ctx, "/api/message/link", linkRequest{receiver, title, description, url, thumbURL}, responseApp)
 }
 
-// SendMusic 原样映射音乐卡片字段，不下载音频
+// SendMusic 将 Frame 音乐字段映射为 Core 的新请求结构，不下载音频
 func (c *Client) SendMusic(ctx context.Context, receiver string, params coreport.Music) (coreport.SendResult, error) {
-	body := musicRequest{receiver, params.Title, params.Description, params.URL, params.DataURL, params.AlbumURL, params.Lyric, params.MID, params.Statextstr, params.AppID, params.AppName, params.AppVersion}
+	body := musicRequest{
+		Receiver: receiver,
+		Song:     params.Title,
+		Singer:   params.Description,
+		Link:     params.URL,
+		URL:      params.DataURL,
+		Cover:    params.AlbumURL,
+		Lyric:    params.Lyric,
+		MID:      params.MID,
+		App: musicAppInfo{
+			ID:      params.AppID,
+			Name:    params.AppName,
+			Version: params.AppVersion,
+		},
+	}
 	return c.sendJSON(ctx, "/api/message/music", body, responseApp)
 }
 

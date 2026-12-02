@@ -206,7 +206,10 @@ func (r *session) stream() (healthy bool, err error) {
 			return healthy, httpclient.StreamError(r.ctx, operationSync, err)
 		}
 
-		healthy = true
+		if !healthy {
+			healthy = true
+			r.source.logger.InfoContext(r.ctx, "Core 消息同步流已连接")
+		}
 		if frame.Comment || frame.Event != frameMessage {
 			continue
 		}

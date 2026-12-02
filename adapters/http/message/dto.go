@@ -213,18 +213,22 @@ type recordPosition struct {
 	FromPOIList bool    `json:"from_poi_list,omitempty"` // POI 来源标志
 }
 
-// musicRequest 音乐卡片字段由调用方提供
+// musicRequest 音乐卡片字段映射 Core 的新请求结构
 type musicRequest struct {
-	Receiver    string `json:"receiver"`    // 接收者
-	Title       string `json:"title"`       // 歌曲名称
-	Description string `json:"desc"`        // 歌曲描述
-	URL         string `json:"url"`         // 分享页面
-	DataURL     string `json:"data_url"`    // 播放地址
-	AlbumURL    string `json:"album_url"`   // 专辑封面
-	Lyric       string `json:"lyric"`       // 歌词
-	MID         string `json:"mid"`         // 来源音乐标识
-	Statextstr  string `json:"statextstr"`  // 来源扩展信息
-	AppID       string `json:"app_id"`      // 来源应用
-	AppName     string `json:"app_name"`    // 来源应用名称
-	AppVersion  int32  `json:"app_version"` // 来源应用版本
+	Receiver string       `json:"receiver"` // 接收者
+	Song     string       `json:"song"`     // 歌曲名称
+	Singer   string       `json:"singer"`   // 歌手或歌曲描述
+	Link     string       `json:"link"`     // 分享页面
+	URL      string       `json:"url"`      // 音频播放地址
+	Cover    string       `json:"cover"`    // 专辑封面
+	Lyric    string       `json:"lyric"`    // 歌词
+	MID      string       `json:"mid"`      // 音乐标识
+	App      musicAppInfo `json:"app"`      // 来源应用
+}
+
+// musicAppInfo Core 音乐卡片的来源应用信息
+type musicAppInfo struct {
+	ID      string `json:"id"`      // 应用标识
+	Name    string `json:"name"`    // 应用名称
+	Version int32  `json:"version"` // 应用版本
 }

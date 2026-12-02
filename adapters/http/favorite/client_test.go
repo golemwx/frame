@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"testing"
 
@@ -94,25 +95,10 @@ func TestSync(t *testing.T) {
 	}
 }
 
-// TestErrors 验证本地拒绝参数和基础、外层、解码错误，不进行重试
+// TestErrors 验证基础、外层、解码错误，不进行重试
 func TestErrors(t *testing.T) {
 	t.Parallel()
-	client := New(nil)
-	invalidCalls := []func() error{
-		func() error { _, err := client.BatchGetItems(context.Background(), []int32{-1}); return err },
-		func() error { _, err := client.BatchDelete(context.Background(), nil); return err },
-		func() error { _, err := client.Share(context.Background(), "u", []uint32{0}, 0); return err },
-		func() error {
-			_, err := client.CheckCDN(context.Background(), []coreport.FavoriteCDNItem{{ID: "f", MD5: "bad", Size: 1}})
-			return err
-		},
-	}
-	for _, call := range invalidCalls {
-		var domain *coreport.Error
-		if err := call(); !errors.As(err, &domain) || domain.Kind != coreport.ErrorInvalidArgument {
-			t.Fatalf("应返回参数错误: %v", err)
-		}
-	}
+
 	for _, body := range []string{`{"code":7,"message":"拒绝"}`, `{"code":0,"data":{"base_response":{"code":-3,"message":{"value":"失败"}}}}`, `{"code":0,"data":{"used_size":-1}}`, `{"code":0,"data":null}`, `{`} {
 		t.Run(body, func(t *testing.T) {
 			calls := 0
@@ -125,4 +111,68 @@ func TestErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+type favoriteRequest struct {
+	method string     // HTTP 方法
+	query  url.Values // 查询参数
+	body   []byte     // 请求体副本
+}
+
+// TestBusinessValidationDelegatedToCore 验证 HTTP 收藏参数原样发送并透传 Core 业务错误
+func TestBusinessValidationDelegatedToCore(t *testing.T) {
+	requests := make(chan favoriteRequest, 3)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			t.Errorf("读取请求体失败: %v", err)
+		}
+		requests <- favoriteRequest{method: request.Method, query: request.URL.Query(), body: body}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(writer, `{"code":0,"data":{"base_response":{"code":-5,"message":{"value":"Core rejected input"}}}}`)
+	}))
+	defer server.Close()
+	transport, err := httpclient.New(httpclient.Options{BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := New(transport)
+
+	if _, err := client.BatchGetItems(t.Context(), []int32{-1}); err == nil {
+		t.Fatal("Core 业务拒绝没有返回")
+	} else {
+		var businessError *coreport.Error
+		if !errors.As(err, &businessError) || businessError.Code != -5 {
+			t.Fatalf("Core 业务错误未保留: %v", err)
+		}
+	}
+	request := <-requests
+	if request.query.Get("ids") != "-1" {
+		t.Fatalf("收藏 ID 未原样传递: %v", request.query)
+	}
+
+	if _, err := client.Share(t.Context(), " ", []uint32{0}, 0); err == nil {
+		t.Fatal("Core 分享参数错误没有返回")
+	}
+	request = <-requests
+	var share shareRequest
+	if err := json.Unmarshal(request.body, &share); err != nil {
+		t.Fatal(err)
+	}
+	if share.Receiver != " " || len(share.IDs) != 1 || share.IDs[0] != 0 {
+		t.Fatalf("分享参数被 adapter 改写: %+v", share)
+	}
+
+	if _, err := client.CheckCDN(t.Context(), []coreport.FavoriteCDNItem{{ID: "media", MD5: "bad"}}); err == nil {
+		t.Fatal("Core CDN 参数错误没有返回")
+	}
+	request = <-requests
+	var items []cdnItemRequest
+	if err := json.Unmarshal(request.body, &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].MD5 != "bad" {
+		t.Fatalf("CDN 参数被 adapter 改写: %+v", items)
+	}
+
 }

@@ -186,12 +186,14 @@ func (c *Client) DownloadTo(ctx context.Context, path string, query url.Values, 
 	if err := statusError(operation, response); err != nil {
 		return err
 	}
-	if isErrorEnvelope(response.Header) {
+	attachment := isAttachment(response.Header)
+	if !attachment && hasMediaType(response.Header, mimeJSON) {
 		return nonStreamError(ctx, operation, response)
 	}
 
 	output := &targetWriter{writer: target}
-	if _, err := io.Copy(output, response.Body); err != nil {
+	size, err := io.Copy(output, response.Body)
+	if err != nil {
 		if output.err != nil {
 			return &coreport.Error{
 				Operation:  operation,
@@ -203,19 +205,15 @@ func (c *Client) DownloadTo(ctx context.Context, path string, query url.Values, 
 		}
 		return bodyError(ctx, operation, response.StatusCode, err)
 	}
+	if size == 0 && (!attachment || response.StatusCode != http.StatusOK) {
+		return malformedError(operation, response.StatusCode, "Core 未返回下载内容", nil)
+	}
 
 	return nil
 }
 
-// isErrorEnvelope 判断下载响应是否为 JSON 错误外壳
-//
-// Core 的文件流总是带 attachment 头，下载 JSON 文件时不能误判成错误
-func isErrorEnvelope(header http.Header) bool {
-	if !hasMediaType(header, mimeJSON) {
-		return false
-	}
-
-	disposition := header.Get("Content-Disposition")
-
-	return !strings.HasPrefix(strings.ToLower(strings.TrimSpace(disposition)), "attachment")
+// isAttachment 区分 Core 明确返回的文件与 JSON 错误外壳或空响应
+func isAttachment(header http.Header) bool {
+	disposition, _, _ := strings.Cut(header.Get("Content-Disposition"), ";")
+	return strings.EqualFold(strings.TrimSpace(disposition), "attachment")
 }

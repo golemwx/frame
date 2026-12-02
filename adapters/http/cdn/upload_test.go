@@ -45,10 +45,12 @@ func TestUploadSingle(t *testing.T) {
 		call     func(*Client, coreport.UploadSource) (coreport.MediaResult, error) // 上传操作
 		check    func(coreport.MediaResult) bool                                    // 原始结构检查
 	}{
-		{"聊天图片", "/api/cdn/upload/image", "chat", `{"file_id":"f","new_msg_id":18446744073709551615}`, func(c *Client, s coreport.UploadSource) (coreport.MediaResult, error) {
+		{"聊天图片", "/api/cdn/upload/image", "chat", `{"file_id":"f","new_msg_id":18446744073709551615,"thumb_size":3,"thumb_md5":"tm","thumb_width":2,"thumb_height":1}`, func(c *Client, s coreport.UploadSource) (coreport.MediaResult, error) {
 			return c.UploadImage(context.Background(), s, coreport.UploadChat)
-		}, func(r coreport.MediaResult) bool { return r.Image != nil && *r.NewMessageID == math.MaxUint64 }},
-		{"记录图片", "/api/cdn/upload/image", "record", `{"file_id":"f","file_type":1,"thumb_file_type":1}`, func(c *Client, s coreport.UploadSource) (coreport.MediaResult, error) {
+		}, func(r coreport.MediaResult) bool {
+			return r.Image != nil && *r.NewMessageID == math.MaxUint64 && r.Thumb == nil
+		}},
+		{"记录图片", "/api/cdn/upload/image", "record", `{"file_id":"f","file_type":1,"thumb_id":"t","thumb_aes_key":"tk","thumb_file_type":1}`, func(c *Client, s coreport.UploadSource) (coreport.MediaResult, error) {
 			return c.UploadImage(context.Background(), s, coreport.UploadRecord)
 		}, func(r coreport.MediaResult) bool { return r.Image != nil && r.Thumb != nil && *r.Thumb.FileType == 1 }},
 		{"默认用途图片", "/api/cdn/upload/image", "", `{}`, func(c *Client, s coreport.UploadSource) (coreport.MediaResult, error) {

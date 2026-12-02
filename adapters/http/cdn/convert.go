@@ -10,8 +10,8 @@ func widenSize(value *uint32) *uint64 {
 	return new(uint64(*value))
 }
 
-// fromImage 保留图片原始结果并投影独立缩略图资源
-func fromImage(raw *coreport.CDNImageData) coreport.MediaResult {
+// fromImage 保留图片原始结果并投影用途对应的独立缩略图资源
+func fromImage(raw *coreport.CDNImageData, purpose coreport.UploadPurpose) coreport.MediaResult {
 	result := coreport.MediaResult{
 		Image: raw, FileID: raw.FileID, AESKey: raw.AESKey, Size: widenSize(raw.FileSize), MD5: raw.FileMD5,
 		Head256MD5: raw.Head256MD5, Format: raw.Format, Width: raw.FileWidth, Height: raw.FileHeight,
@@ -20,7 +20,8 @@ func fromImage(raw *coreport.CDNImageData) coreport.MediaResult {
 	if raw.CreateTime != nil {
 		result.CreateTime = new(int64(*raw.CreateTime))
 	}
-	if raw.ThumbID != nil || raw.ThumbAESKey != nil || raw.ThumbSize != nil || raw.ThumbMD5 != nil || raw.ThumbHead256MD5 != nil || raw.ThumbWidth != nil || raw.ThumbHeight != nil || raw.ThumbFileType != nil {
+	// 聊天图片的缩略图数据随正文资源返回，没有独立 ID；记录图片才要求独立资源。
+	if raw.ThumbID != nil || purpose == coreport.UploadRecord && (raw.ThumbAESKey != nil || raw.ThumbSize != nil || raw.ThumbMD5 != nil || raw.ThumbHead256MD5 != nil || raw.ThumbWidth != nil || raw.ThumbHeight != nil || raw.ThumbFileType != nil) {
 		result.Thumb = &coreport.MediaThumbnail{FileID: raw.ThumbID, AESKey: raw.ThumbAESKey, Size: widenSize(raw.ThumbSize), MD5: raw.ThumbMD5, Head256MD5: raw.ThumbHead256MD5, Width: raw.ThumbWidth, Height: raw.ThumbHeight, FileType: raw.ThumbFileType}
 	}
 	return result

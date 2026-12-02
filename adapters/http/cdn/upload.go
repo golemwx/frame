@@ -26,7 +26,7 @@ func (c *Client) UploadImage(ctx context.Context, source coreport.UploadSource, 
 	if err := c.upload(ctx, "/api/cdn/upload/image", source, fields, &data); err != nil {
 		return coreport.MediaResult{}, err
 	}
-	return fromImage(&data), nil
+	return fromImage(&data, purpose), nil
 }
 
 // UploadVideo 上传聊天或记录视频及独立封面
