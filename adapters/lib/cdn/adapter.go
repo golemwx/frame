@@ -6,6 +6,7 @@ import (
 
 	cdnv3 "github.com/golemwx/core/proto/generate/cdn/v3"
 	service "github.com/golemwx/core/service/cdn"
+	resources "github.com/golemwx/frame/adapters/lib/source"
 	"github.com/golemwx/frame/internal/coreport"
 )
 
@@ -22,7 +23,7 @@ func (adapter *Adapter) UploadImage(ctx context.Context, source coreport.UploadS
 	if purpose != coreport.UploadChat && purpose != coreport.UploadRecord {
 		return coreport.MediaResult{}, invalidPurpose()
 	}
-	reader, cleanup, err := openSource(ctx, source)
+	reader, cleanup, err := resources.Open(ctx, "cdn.source", source)
 	if err != nil {
 		return coreport.MediaResult{}, err
 	}
@@ -39,7 +40,7 @@ func (adapter *Adapter) UploadImage(ctx context.Context, source coreport.UploadS
 	if response == nil {
 		return coreport.MediaResult{}, malformed("cdn.UploadImage")
 	}
-	return projectImage(convertCDNImageData(response)), nil
+	return projectImage(convertCDNImageData(response), purpose), nil
 }
 
 // UploadVideo 传递视频正文和独立封面，不重新处理媒体
@@ -47,7 +48,7 @@ func (adapter *Adapter) UploadVideo(ctx context.Context, source coreport.VideoSo
 	if purpose != coreport.UploadChat && purpose != coreport.UploadRecord {
 		return coreport.MediaResult{}, invalidPurpose()
 	}
-	video, cleanup, err := openSource(ctx, source.Video)
+	video, cleanup, err := resources.Open(ctx, "cdn.source", source.Video)
 	if err != nil {
 		return coreport.MediaResult{}, err
 	}
@@ -55,7 +56,7 @@ func (adapter *Adapter) UploadVideo(ctx context.Context, source coreport.VideoSo
 	var thumb io.ReadCloser
 	if source.Thumb != nil {
 		var closeThumb func()
-		thumb, closeThumb, err = openSource(ctx, *source.Thumb)
+		thumb, closeThumb, err = resources.Open(ctx, "cdn.source", *source.Thumb)
 		if err != nil {
 			return coreport.MediaResult{}, err
 		}
@@ -78,12 +79,12 @@ func (adapter *Adapter) UploadVideo(ctx context.Context, source coreport.VideoSo
 
 // UploadFile 仅上传文件，不发送消息
 func (adapter *Adapter) UploadFile(ctx context.Context, source coreport.UploadSource) (coreport.MediaResult, error) {
-	reader, cleanup, err := openSource(ctx, source)
+	reader, cleanup, err := resources.Open(ctx, "cdn.source", source)
 	if err != nil {
 		return coreport.MediaResult{}, err
 	}
 	defer func() { cleanup() }()
-	response, err := service.UploadFile(ctx, sourceName(source), reader)
+	response, err := service.UploadFile(ctx, resources.Name(source), reader)
 	if err != nil {
 		return coreport.MediaResult{}, callError("cdn.UploadFile", err)
 	}
@@ -96,7 +97,7 @@ func (adapter *Adapter) UploadFile(ctx context.Context, source coreport.UploadSo
 
 // UploadMomentsImage 使用朋友圈图片入口
 func (adapter *Adapter) UploadMomentsImage(ctx context.Context, source coreport.UploadSource) (coreport.MediaResult, error) {
-	reader, cleanup, err := openSource(ctx, source)
+	reader, cleanup, err := resources.Open(ctx, "cdn.source", source)
 	if err != nil {
 		return coreport.MediaResult{}, err
 	}
@@ -115,7 +116,7 @@ func (adapter *Adapter) UploadMomentsImage(ctx context.Context, source coreport.
 
 // UploadMomentsVideo 使用朋友圈视频入口
 func (adapter *Adapter) UploadMomentsVideo(ctx context.Context, source coreport.VideoSource) (coreport.MediaResult, error) {
-	video, cleanup, err := openSource(ctx, source.Video)
+	video, cleanup, err := resources.Open(ctx, "cdn.source", source.Video)
 	if err != nil {
 		return coreport.MediaResult{}, err
 	}
@@ -123,7 +124,7 @@ func (adapter *Adapter) UploadMomentsVideo(ctx context.Context, source coreport.
 	var thumb io.ReadCloser
 	if source.Thumb != nil {
 		var closeThumb func()
-		thumb, closeThumb, err = openSource(ctx, *source.Thumb)
+		thumb, closeThumb, err = resources.Open(ctx, "cdn.source", *source.Thumb)
 		if err != nil {
 			return coreport.MediaResult{}, err
 		}

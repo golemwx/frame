@@ -5,6 +5,7 @@ import (
 	"io"
 
 	service "github.com/golemwx/core/service/message"
+	resources "github.com/golemwx/frame/adapters/lib/source"
 	"github.com/golemwx/frame/internal/coreport"
 )
 
@@ -18,7 +19,7 @@ var _ coreport.Message = (*Adapter)(nil)
 
 // SendImage 上传并发送图片，引用标识原样传递
 func (adapter *Adapter) SendImage(ctx context.Context, receiver string, source coreport.UploadSource, referID uint64) (coreport.SendResult, error) {
-	reader, cleanup, err := openSource(ctx, source)
+	reader, cleanup, err := resources.Open(ctx, "message.source", source)
 	if err != nil {
 		return coreport.SendResult{}, err
 	}
@@ -39,7 +40,7 @@ func (adapter *Adapter) SendEmoji(ctx context.Context, receiver, md5 string, sou
 	if md5 == "" {
 		var cleanup func()
 		var err error
-		reader, cleanup, err = openSource(ctx, source)
+		reader, cleanup, err = resources.Open(ctx, "message.source", source)
 		if err != nil {
 			return coreport.SendResult{}, err
 		}
@@ -57,7 +58,7 @@ func (adapter *Adapter) SendEmoji(ctx context.Context, receiver, md5 string, sou
 
 // SendVoice 保留毫秒时长及原始编码值
 func (adapter *Adapter) SendVoice(ctx context.Context, receiver string, source coreport.UploadSource, duration, format int32) (coreport.SendResult, error) {
-	reader, cleanup, err := openSource(ctx, source)
+	reader, cleanup, err := resources.Open(ctx, "message.source", source)
 	if err != nil {
 		return coreport.SendResult{}, err
 	}
@@ -74,7 +75,7 @@ func (adapter *Adapter) SendVoice(ctx context.Context, receiver string, source c
 
 // SendVideo 按 Core 要求以封面在前、正文在后的顺序传递来源
 func (adapter *Adapter) SendVideo(ctx context.Context, receiver string, source coreport.VideoSource, duration uint32, referID uint64) (coreport.SendResult, error) {
-	video, cleanup, err := openSource(ctx, source.Video)
+	video, cleanup, err := resources.Open(ctx, "message.source", source.Video)
 	if err != nil {
 		return coreport.SendResult{}, err
 	}
@@ -82,7 +83,7 @@ func (adapter *Adapter) SendVideo(ctx context.Context, receiver string, source c
 	var thumb io.ReadCloser
 	if source.Thumb != nil {
 		var closeThumb func()
-		thumb, closeThumb, err = openSource(ctx, *source.Thumb)
+		thumb, closeThumb, err = resources.Open(ctx, "message.source", *source.Thumb)
 		if err != nil {
 			return coreport.SendResult{}, err
 		}
@@ -100,12 +101,12 @@ func (adapter *Adapter) SendVideo(ctx context.Context, receiver string, source c
 
 // SendFile 发送借用来源或 URL 文件
 func (adapter *Adapter) SendFile(ctx context.Context, receiver string, source coreport.UploadSource) (coreport.SendResult, error) {
-	reader, cleanup, err := openSource(ctx, source)
+	reader, cleanup, err := resources.Open(ctx, "message.source", source)
 	if err != nil {
 		return coreport.SendResult{}, err
 	}
 	defer func() { cleanup() }()
-	response, err := service.SendFile(ctx, receiver, reader, sourceName(source))
+	response, err := service.SendFile(ctx, receiver, reader, resources.Name(source))
 	if err != nil {
 		return coreport.SendResult{}, callError("message.SendFile", err)
 	}

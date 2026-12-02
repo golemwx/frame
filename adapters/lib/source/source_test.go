@@ -1,4 +1,4 @@
-package message
+package source
 
 import (
 	"context"
@@ -16,8 +16,11 @@ type ownedReader struct {
 	closed atomic.Bool
 }
 
+// Read 提供固定的借用数据
 func (reader *ownedReader) Read(target []byte) (int, error) { return copy(target, "payload"), io.EOF }
-func (reader *ownedReader) Close() error                    { reader.closed.Store(true); return nil }
+
+// Close 记录来源是否被关闭
+func (reader *ownedReader) Close() error { reader.closed.Store(true); return nil }
 
 // TestOpenSourceReaderOwnership 验证 Reader 优先、被取消及 Core Close 均不影响来源所有权
 func TestOpenSourceReaderOwnership(t *testing.T) {
@@ -25,7 +28,7 @@ func TestOpenSourceReaderOwnership(t *testing.T) {
 	requestCount := 0
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) { requestCount++ }))
 	defer server.Close()
-	opened, cleanup, err := openSource(context.Background(), coreport.UploadSource{Reader: reader, URL: server.URL})
+	opened, cleanup, err := Open(context.Background(), "test.source", coreport.UploadSource{Reader: reader, URL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +42,7 @@ func TestOpenSourceReaderOwnership(t *testing.T) {
 		t.Fatal("关闭了借用来源或意外读取 URL")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	opened, cleanup, err = openSource(ctx, coreport.UploadSource{Reader: reader})
+	opened, cleanup, err = Open(ctx, "test.source", coreport.UploadSource{Reader: reader})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +66,7 @@ func TestOpenSourceURLStatusAndRedirect(t *testing.T) {
 		http.Redirect(writer, request, target.URL, http.StatusTemporaryRedirect)
 	}))
 	defer redirect.Close()
-	reader, cleanup, err := openSource(context.Background(), coreport.UploadSource{URL: redirect.URL})
+	reader, cleanup, err := Open(context.Background(), "test.source", coreport.UploadSource{URL: redirect.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +80,7 @@ func TestOpenSourceURLStatusAndRedirect(t *testing.T) {
 	}
 	failed := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) { writer.WriteHeader(http.StatusUnauthorized) }))
 	defer failed.Close()
-	_, _, err = openSource(context.Background(), coreport.UploadSource{URL: failed.URL})
+	_, _, err = Open(context.Background(), "test.source", coreport.UploadSource{URL: failed.URL})
 	result, ok := errors.AsType[*coreport.Error](err)
 	if !ok || result.HTTPStatus != http.StatusUnauthorized {
 		t.Fatalf("来源 HTTP 状态未保留: %v", err)

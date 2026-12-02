@@ -289,17 +289,18 @@ func toCoreMusic(source *coreport.Music) *service.Music {
 		return nil
 	}
 	return &service.Music{
-		Title:      source.Title,
-		Desc:       source.Description,
-		URL:        source.URL,
-		DataURL:    source.DataURL,
-		AlbumURL:   source.AlbumURL,
-		Lyric:      source.Lyric,
-		MID:        source.MID,
-		Statextstr: source.Statextstr,
-		AppID:      source.AppID,
-		AppName:    source.AppName,
-		AppVersion: source.AppVersion,
+		Song:   source.Title,
+		Singer: source.Description,
+		Link:   source.URL,
+		Url:    source.DataURL,
+		Cover:  source.AlbumURL,
+		Lyric:  source.Lyric,
+		MID:    source.MID,
+		App: service.AppInfo{
+			ID:      source.AppID,
+			Name:    source.AppName,
+			Version: int(source.AppVersion),
+		},
 	}
 }
 
@@ -441,8 +442,8 @@ func toCoreTranscribeVoiceParams(source *coreport.VoiceTranscribeParams) *servic
 		return nil
 	}
 	return &service.TranscribeVoiceParams{
-		Id:     source.ID,
-		NewId:  source.NewID,
+		ID:     source.ID,
+		NewID:  source.NewID,
 		Size:   source.Size,
 		Format: source.Format,
 	}

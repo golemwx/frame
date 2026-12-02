@@ -2,13 +2,14 @@ package message
 
 import (
 	context "context"
+
 	service "github.com/golemwx/core/service/message"
 	coreport "github.com/golemwx/frame/internal/coreport"
 )
 
 // SendText 直接调用对应 Core 服务并保留原始结果
 func (adapter *Adapter) SendText(ctx context.Context, receiver string, content string, remind string) (coreport.SendResult, error) {
-	response, err := service.SendText(ctx, receiver, content, remind, 1)
+	response, err := service.SendText(ctx, receiver, content, remind)
 	if err != nil {
 		return *new(coreport.SendResult), callError("message.SendText", err)
 	}
@@ -116,7 +117,7 @@ func (adapter *Adapter) SendPosition(ctx context.Context, receiver string, label
 
 // SendNameCard 直接调用对应 Core 服务并保留原始结果
 func (adapter *Adapter) SendNameCard(ctx context.Context, receiver string, username string, nickname string, alias string) (coreport.SendResult, error) {
-	response, err := service.SendNameCard(ctx, receiver, username, nickname, alias)
+	response, err := service.SendPersonalCard(ctx, receiver, username, nickname, alias)
 	if err != nil {
 		return *new(coreport.SendResult), callError("message.SendNameCard", err)
 	}

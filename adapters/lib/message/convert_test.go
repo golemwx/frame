@@ -2,10 +2,12 @@ package message
 
 import (
 	"math"
+	"reflect"
 	"testing"
 
 	basev3 "github.com/golemwx/core/proto/generate/base/v3"
 	messagev3 "github.com/golemwx/core/proto/generate/message/v3"
+	service "github.com/golemwx/core/service/message"
 	"github.com/golemwx/frame/internal/coreport"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
@@ -25,6 +27,24 @@ func TestReceiptsKeepOriginalIDs(t *testing.T) {
 	}
 }
 
+// TestToCoreMusicMapsUpdatedShape 验证音乐请求映射到 Core 新增的歌曲和应用信息结构
+func TestToCoreMusicMapsUpdatedShape(t *testing.T) {
+	params := coreport.Music{
+		Title: "歌曲", Description: "歌手", URL: "分享地址", DataURL: "播放地址", AlbumURL: "封面",
+		Lyric: "歌词", MID: "音乐标识", Statextstr: "不再单独传递",
+		AppID: "应用标识", AppName: "应用名称", AppVersion: 54,
+	}
+	got := toCoreMusic(&params)
+	want := &service.Music{
+		Song: "歌曲", Singer: "歌手", Link: "分享地址", Url: "播放地址", Cover: "封面",
+		Lyric: "歌词", MID: "音乐标识",
+		App: service.AppInfo{ID: "应用标识", Name: "应用名称", Version: 54},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("toCoreMusic() = %+v, want %+v", got, want)
+	}
+}
+
 // TestRecordAndExistingMediaInputs 验证记录嵌套参数和非 CDN 附件原值传递
 func TestRecordAndExistingMediaInputs(t *testing.T) {
 	record := coreport.Record{Title: "title", Items: []coreport.RecordItem{{SourceHeadURL: "head", NewMessageID: "18446744073709551615", Media: &coreport.RecordMedia{FileID: "media", Size: math.MaxUint64, AESKey: "key", ThumbID: "thumb", ThumbAESKey: "thumb-key"}, Location: &coreport.RecordPosition{Longitude: 120.5, Latitude: 30.25}}}}
@@ -37,7 +57,7 @@ func TestRecordAndExistingMediaInputs(t *testing.T) {
 		t.Fatal("附件被强制转换为 CDN 资源")
 	}
 	voice := toCoreTranscribeVoiceParams(&coreport.VoiceTranscribeParams{ID: math.MaxUint32, NewID: math.MaxUint64, Size: 7, Format: 4})
-	if voice.Id != math.MaxUint32 || voice.NewId != math.MaxUint64 || voice.Size != 7 || voice.Format != 4 || voice.SampleRate != 0 {
+	if voice.ID != math.MaxUint32 || voice.NewID != math.MaxUint64 || voice.Size != 7 || voice.Format != 4 || voice.SampleRate != 0 {
 		t.Fatal("语音参数丢失")
 	}
 }

@@ -17,8 +17,14 @@ import (
 
 // TestConvertEventTypesAndPresence 验证消息原始 ID、图片字节和类型错配保护
 func TestConvertEventTypesAndPresence(t *testing.T) {
-	event, err := convertEvent(coresync.Event{Kind: coresync.EventNewMessage, Data: &messagev3.NewMessage{ID: new(int32(-7)), NewID: new(int64(-9)), ImageBuffer: &basev3.Buffer{Data: []byte{0, 255}}, Content: wrapperspb.String("")}})
-	if err != nil || event.Message == nil || event.Message.Raw.ID == nil || *event.Message.Raw.ID != -7 || event.Message.Raw.ImageBuffer == nil || event.Message.Content != "" {
+	event, err := convertEvent(coresync.Event{Kind: coresync.EventNewMessage, Data: &messagev3.NewMessage{
+		ID:          new(int32(-7)),
+		NewID:       new(uint64(18446744073709551615)),
+		ImageBuffer: &basev3.Buffer{Data: []byte{0, 255}},
+		Content:     wrapperspb.String(""),
+	}})
+	if err != nil || event.Message == nil || event.Message.Raw.ID == nil || *event.Message.Raw.ID != -7 ||
+		event.Message.NewID != 18446744073709551615 || event.Message.Raw.ImageBuffer == nil || event.Message.Content != "" {
 		t.Fatalf("消息映射错误: %+v %v", event, err)
 	}
 	_, err = convertEvent(coresync.Event{Kind: coresync.EventNewMessage, Data: &messagev3.ModifyContact{}})
