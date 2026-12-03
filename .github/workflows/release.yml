@@ -1,0 +1,143 @@
+name: 发布二进制
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+env:
+  GOWORK: 'off'
+  GOFLAGS: ''
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-web:
+    name: 构建 Web
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出 Frame 与全部 tag
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            adapters/http/go.sum
+
+      - name: 安装 Task
+        uses: arduino/setup-task@v3
+        with:
+          version: '3.54.0'
+          repo-token: ${{ github.token }}
+
+      - name: 测试共享模块与 HTTP 模块
+        run: task check:web
+
+      - name: 构建 Web 全部目标平台
+        run: task build:web:all
+
+      - name: 上传 Web 二进制
+        uses: actions/upload-artifact@v7
+        with:
+          name: golem-frame-web
+          path: build/golem-frame-web_*
+          if-no-files-found: error
+          retention-days: 1
+
+  build-embed:
+    name: 构建 Embed
+    runs-on: ubuntu-latest
+    env:
+      GOPRIVATE: github.com/golemwx/core
+    steps:
+      - name: 检出 Frame 与全部 tag
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # 公开仓库的 Actions 缓存不能保存私有 Core 源码或编译缓存
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: 安装 Task
+        uses: arduino/setup-task@v3
+        with:
+          version: '3.54.0'
+          repo-token: ${{ github.token }}
+
+      - name: 下载私有 Core 与 Embed 依赖
+        working-directory: adapters/embed
+        env:
+          CORE_READ_TOKEN: ${{ secrets.CORE_READ_TOKEN }}
+        run: |
+          if [[ -z "$CORE_READ_TOKEN" ]]; then
+            echo '::error::请在 Frame 仓库中配置可读取 golemwx/core_internal 的 CORE_READ_TOKEN secret'
+            exit 1
+          fi
+
+          # 保持 go.mod 的模块路径和版本，只将 Git 下载地址映射到私有仓库
+          git config --global \
+            url."https://x-access-token:${CORE_READ_TOKEN}@github.com/golemwx/core_internal".insteadOf \
+            https://github.com/golemwx/core
+          go mod download
+
+      - name: 测试 Embed 模块
+        run: task test:embed
+
+      - name: 构建 Embed 全部目标平台
+        run: task build:embed:all
+
+      - name: 上传 Embed 二进制
+        uses: actions/upload-artifact@v7
+        with:
+          name: golem-frame-embed
+          path: build/golem-frame-embed_*
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: 发布 GitHub Release
+    needs: [build-web, build-embed]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 下载全部二进制
+        uses: actions/download-artifact@v8
+        with:
+          pattern: golem-frame-*
+          merge-multiple: true
+          path: build
+
+      - name: 创建或更新 Release 附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" build/* --clobber
+          else
+            args=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              args+=(--prerelease)
+            fi
+
+            gh release create "$RELEASE_TAG" build/* \
+              --verify-tag --generate-notes --title "$RELEASE_TAG" "${args[@]}"
+          fi

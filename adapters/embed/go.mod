@@ -3,7 +3,7 @@ module github.com/golemwx/frame/adapters/embed
 go 1.27.3
 
 require (
-	github.com/golemwx/core v1.0.0
+	github.com/golemwx/core v1.0.1
 	github.com/golemwx/frame v0.0.0
 	github.com/golemwx/sdk v0.0.0-20261201145955-d240294dd3c6
 	google.golang.org/protobuf v1.36.12
@@ -17,8 +17,8 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.16 // indirect
-	github.com/gen2brain/gav1d v0.4.0 // indirect
-	github.com/gen2brain/h265 v0.3.1 // indirect
+	github.com/gen2brain/gav1d v0.4.1 // indirect
+	github.com/gen2brain/h265 v0.3.2 // indirect
 	github.com/go-playground/locales v0.14.2 // indirect
 	github.com/go-playground/universal-translator v0.18.2 // indirect
 	github.com/go-playground/validator/v10 v10.30.6 // indirect

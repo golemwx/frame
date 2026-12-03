@@ -4,6 +4,20 @@ env:
   GOWORK: 'off'
   GOFLAGS: ''
 
+vars:
+  GOOS: '{{.GOOS | default OS}}' # 目标操作系统，默认使用本机系统
+  GOARCH: '{{.GOARCH | default ARCH}}' # 目标架构，默认使用本机架构
+  VERSION:
+    sh: git describe --tags --always
+  BUILD_DIR: '{{.BUILD_DIR | default (joinPath .ROOT_DIR "build")}}' # 二进制输出目录
+  BUILD_TARGETS: # 默认批量构建目标，与 Core 的平台清单一致
+    - windows/amd64
+    - linux/amd64
+    - linux/arm64
+    - darwin/amd64
+    - darwin/arm64
+    - android/arm64
+
 tasks:
   fmt:
     desc: 格式化共享模块和两个接入模块
@@ -12,7 +26,7 @@ tasks:
       - cmd: go fmt ./...
         dir: adapters/http
       - cmd: go fmt ./...
-        dir: adapters/lib
+        dir: adapters/embed
   test:shared:
     desc: 测试共享模块
     cmds:
@@ -22,9 +36,9 @@ tasks:
     dir: adapters/http
     cmds:
       - go test -mod=readonly ./...
-  test:lib:
-    desc: 测试 Lib 接入模块，真实实现需要私有 Core 权限
-    dir: adapters/lib
+  test:embed:
+    desc: 测试 Embed 接入模块，需要私有 Core 依赖访问权限
+    dir: adapters/embed
     env:
       GOLANG_PROTOBUF_REGISTRATION_CONFLICT: panic
     cmds:
@@ -34,14 +48,64 @@ tasks:
     deps: [test:shared, test:web]
   check:
     desc: 检查三个模块
-    deps: [test:shared, test:web, test:lib]
+    deps: [test:shared, test:web, test:embed]
   build:web:
-    desc: 构建默认 Web 入口
-    dir: adapters/http
+    desc: 构建 Web 入口，可通过 GOOS 和 GOARCH 指定目标
     cmds:
-      - go build -mod=readonly -trimpath -o ../../build/frame-web{{exeExt}} .
-  build:lib:
-    desc: 构建 Lib 入口，真实实现需要私有 Core 权限
-    dir: adapters/lib
+      - task: build:target
+        vars:
+          MODE: web
+          MODULE: http
+          TAGS: ''
+          GOOS: '{{.GOOS}}'
+          GOARCH: '{{.GOARCH}}'
+          BUILD_DIR: '{{.BUILD_DIR}}'
+          VERSION: '{{.VERSION}}'
+  build:embed:
+    desc: 构建 Embed 入口，可通过 GOOS 和 GOARCH 指定目标，需要私有 Core 权限
     cmds:
-      - go build -mod=readonly -trimpath -tags=h264,hevc -o ../../build/frame-lib{{exeExt}} .
+      - task: build:target
+        vars:
+          MODE: embed
+          MODULE: embed
+          TAGS: h264,hevc
+          GOOS: '{{.GOOS}}'
+          GOARCH: '{{.GOARCH}}'
+          BUILD_DIR: '{{.BUILD_DIR}}'
+          VERSION: '{{.VERSION}}'
+  build:web:all:
+    desc: 按平台清单构建 Web 二进制
+    cmds:
+      - for: {var: BUILD_TARGETS}
+        task: build:web
+        vars:
+          GOOS: '{{index (splitList "/" .ITEM) 0}}'
+          GOARCH: '{{index (splitList "/" .ITEM) 1}}'
+  build:embed:all:
+    desc: 按平台清单构建 Embed 二进制，需要私有 Core 权限
+    cmds:
+      - for: {var: BUILD_TARGETS}
+        task: build:embed
+        vars:
+          GOOS: '{{index (splitList "/" .ITEM) 0}}'
+          GOARCH: '{{index (splitList "/" .ITEM) 1}}'
+  build:all:
+    desc: 按平台清单构建 Web 和 Embed 的全部二进制
+    cmds:
+      - task: build:web:all
+      - task: build:embed:all
+  build:target:
+    internal: true
+    dir: adapters/{{.MODULE}}
+    env:
+      CGO_ENABLED: '0'
+      GOOS: '{{.GOOS}}'
+      GOARCH: '{{.GOARCH}}'
+    vars:
+      OUTPUT: '{{.BUILD_DIR}}/golem-frame-{{.MODE}}_{{.VERSION}}_{{.GOOS}}_{{.GOARCH}}{{if eq .GOOS "windows"}}.exe{{end}}'
+    cmds:
+      - cmd: powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.BUILD_DIR}}' | Out-Null"
+        platforms: [windows]
+      - cmd: mkdir -p "{{.BUILD_DIR}}"
+        platforms: [linux, darwin]
+      - go build -mod=readonly -trimpath -ldflags="-s -w" -tags="{{.TAGS}}" -o "{{.OUTPUT}}" .

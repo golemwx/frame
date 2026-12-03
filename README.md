@@ -1,6 +1,6 @@
 # Golem Frame
 
-微信机器人的共享框架，负责联系人与群成员缓存、插件管理、事件调度及 SDK 微信业务实现
+聊天机器人的共享框架，负责联系人与群成员缓存、插件管理、事件调度及 SDK 平台业务实现
 
 HTTP 和 Embed 入口均接入共享应用，按同一流程启动插件、同步 Core 事件、准备缓存并在退出时收尾。各任务状态和验证边界见 [开发任务与验收](docs/开发任务与验收.md)
 
@@ -9,6 +9,7 @@ HTTP 和 Embed 入口均接入共享应用，按同一流程启动插件、同�
 - [框架架构设计](docs/框架架构设计.md)：已确认的职责、目录、双模式和审阅记录
 - [详细设计方案](docs/详细设计方案.md)：跨包契约、数据流、参数和包内文档索引
 - [开发任务与验收](docs/开发任务与验收.md)：任务依赖、目录所有权和验证标准
+- [构建与发布](docs/构建与发布.md)：版本选择、跨平台 Task 和 tag 发布流程
 - [Core 接入能力映射](adapters/接入能力映射.md)：公开 HTTP 操作、Embed 对应入口和接入差异
 
 主要包及两个 adapter 的能力包中均有 `设计方案.md`，开发前先读取对应文档。`AGENTS.md` 固定已确认的项目边界
@@ -17,7 +18,15 @@ HTTP 和 Embed 入口均接入共享应用，按同一流程启动插件、同�
 
 共享根模块不包含 main。`adapters/http` 和 `adapters/embed` 各有独立模块与入口。HTTP 连接已运行的 Core；Embed 在同一进程内启停 Core，构建需要私有 Core 源码
 
-在聚合开发工作区中，可从 Frame 根目录启动 HTTP 入口（以下 Core 地址端口为 8081）：
+Core 闭源，[Core 公开仓库](https://github.com/golemwx/core)仅发布二进制，不提供可供 Embed 构建的 Go 源码。使用 Web 版时，先从 [Core Releases](https://github.com/golemwx/core/releases) 下载并启动 Core；使用 Embed 版时，直接下载 [Frame Releases](https://github.com/golemwx/frame/releases) 中对应平台的 `golem-frame-embed`，运行时无需另启 Core。开发和修改 Frame 默认使用 Web 模块，不需要 Core 源码权限
+
+独立检出 Frame 后，在 `adapters/http` 目录启动 Web 入口（以下 Core 地址端口为 8081）：
+
+```powershell
+go run . -core-url http://127.0.0.1:8081
+```
+
+在聚合开发工作区中，也可从 Frame 根目录启动 HTTP 入口：
 
 ```powershell
 go run ./adapters/http -core-url http://127.0.0.1:8081
@@ -34,12 +43,15 @@ Frame 的单实例锁位于启动工作目录下的隐藏 `.run/frame.lock`，�
 ```powershell
 task check:web
 task build:web
-# 私有 Core 固定版本可独立解析后再执行
-task test:embed
-task build:embed
+task build:web GOOS=linux GOARCH=arm64
+task build:web:all
 ```
 
-Taskfile 强制使用 `GOWORK=off`，三个模块分别检查。根模块和 HTTP 模块已固定公开 SDK `v0.0.0-20261201145955-d240294dd3c6`，可脱离聚合工作区独立测试和构建，不依赖私有 Core。Embed 当前通过含私有 Core 源码的工作区验证；其固定的私有 Core `v1.0.0` 尚不能独立解析，因此上述 Embed Task 仍不属于已通过的独立构建。依赖与当日验证结果见[开发任务与验收](docs/开发任务与验收.md#21-本轮修复与验证状态2026-12-02)。构建产物位于忽略的 `build/`
+以上 Task 命令在 Frame 根目录执行。`build:web` 默认构建当前平台，也可传入 `GOOS`、`GOARCH` 指定目标；`:all` 任务按 Taskfile 中的平台清单逐一交叉构建。产物文件名中的版本由 `git describe --tags --always` 取得：HEAD 正好位于 tag 时使用 tag，否则使用最近可达 tag 加提交距离和短 hash；仓库没有 tag 时使用短 commit。构建产物位于忽略的 `build/`
+
+Taskfile 强制使用 `GOWORK=off`，三个模块分别检查。根模块和 HTTP 模块的依赖以各自 `go.mod` 为准，可脱离聚合工作区独立测试和构建，不依赖私有 Core。`test:embed`、`build:embed`、`build:embed:all` 及同时覆盖两种入口的任务仅供已具备 Core 源码权限的维护者使用；下载 Embed 发行版无需这些权限。各轮验证环境和结果见[开发任务与验收](docs/开发任务与验收.md)
+
+维护者推送 `v*` tag 后，`release.yml` 分别调用 Task 测试并构建 Web、Embed 的全部目标平台，两个任务均成功后将二进制直接附加到该 tag 的 GitHub Release，具体见[构建与发布](docs/构建与发布.md)
 
 配置包默认读取 Frame 启动工作目录下的 `data/frame.toml`，首启缺失时将默认配置序列化为 TOML，也可预先复制 `examples/frame.toml`。HTTP 的 `-config` 指定的自定义路径仍按调用方给定路径读取。日常配置项包括 HTTP 地址、Token 和日志（`logging`）。管理员选择器填写根字段 `owner`。修改 Frame 配置后需重启应用。
 

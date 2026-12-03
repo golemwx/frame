@@ -41,6 +41,9 @@ go.work.sum
 /adapters/lib/.run/
 /internal/plugins/.run/
 
+# 本地私有维护文档，不随公开仓库分发
+/docs/私有维护/
+
 # Editor/IDE
 .idea/
 .vscode/
