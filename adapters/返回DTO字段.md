@@ -21,7 +21,7 @@
 
 ContactDTO 对应同步 ModifyContact，实际共同字段为 username/nickname/remark:W?、gender:枚举值?、avatar_buffer:B?、alias/province/city/signature/country/big_avatar_url/small_avatar_url:string?。contact_type/verify_flag/bit_mask/bit_value:uint32? 是彼此独立的原始字段，adapter 按原值和存在性转交 coreport；类型识别由共享 parser/host 完成，不能把任意数值当 SDK 联系人类型。群扩展另有 chatroom_owner:string?、members:对象?；members.count:uint32?、members.list:数组，群 members 出现性单独保存。外层 code 数组与 contact_list 的对应方式需用人工不同返回码样本核对，不能未经证据强行按数组拼接所有项
 
-以下是已确认的原始字段来源与转换边界，精确类型取 [Coreport API 契约](../internal/coreport/API契约.md#资料与操作结果)。HTTP 与 Embed 仅保留对应来源，SDK 类型、角色和跨响应补全均由共享 parser/host 处理：
+以下是已确认的原始字段来源与转换边界，精确类型取 [Coreport API 契约](../internal/coreport/API契约.md#资料与操作结果)。Web 与 Embed 仅保留对应来源，SDK 类型、角色和跨响应补全均由共享 parser/host 处理：
 
 | Frame 字段或含义 | 实际来源与转换边界 |
 | --- | --- |
@@ -116,4 +116,4 @@ SDK Member 当前有 Alias、Country、Province、City、Signature、Inviter、T
 | UploadDeviceStepResponse | device_info:SportDeviceInfoDTO? |
 | GeneralSetResponse / 公共 OperateResponse | 成功确认来自 base_response，不生成空业务对象假填资料 |
 
-字节 Buffer 和 TextBuffer 的载荷不能混用，支付域在外壳成功后继续解析其中实际业务 JSON/code。coreport 保留接入来源的完整结构，HTTP 与 Embed 逐字段转换；插件输出的裁剪与业务补全由共享 parser/host 完成。原始数据不绕过这些边界进入 SDK，不能臆造缺失权限/角色。本文的“主要业务字段”只用于阅读，不作为删除原始字段的依据
+字节 Buffer 和 TextBuffer 的载荷不能混用，支付域在外壳成功后继续解析其中实际业务 JSON/code。coreport 保留接入来源的完整结构，Web 与 Embed 逐字段转换；插件输出的裁剪与业务补全由共享 parser/host 完成。原始数据不绕过这些边界进入 SDK，不能臆造缺失权限/角色。本文的“主要业务字段”只用于阅读，不作为删除原始字段的依据

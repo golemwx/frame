@@ -4,7 +4,7 @@
 
 ## 已确定的边界
 
-- 三个独立 Go module：共享根模块、`adapters/http`、`adapters/embed`；模式由入口模块决定，只有 Embed 模块允许依赖私有 Core
+- 三个独立 Go module：共享根模块、`adapters/web`、`adapters/embed`；模式由入口模块决定，只有 Embed 模块允许依赖私有 Core
 - 两个 adapter 根目录直接按能力域和基础支撑分包；入口是模块根的 `main.go`
 - Adapter 接入 Core 的操作，SDK 业务规则由共享 `internal/host` 实现；不得在 adapter 中实现 40 人添加或邀请等业务选择
 - `ContactCache` 与 `MemberCache` 是两个独立结构体，各自拥有一把 `RWMutex`；不引入缓存版本、通用 patch 框架、群消息串行器或持久任务队列

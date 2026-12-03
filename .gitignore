@@ -33,9 +33,9 @@ go.work.sum
 /data/
 /plugins/
 /.run/
-/adapters/http/data/
-/adapters/http/plugins/
-/adapters/http/.run/
+/adapters/web/data/
+/adapters/web/plugins/
+/adapters/web/.run/
 /adapters/lib/data/
 /adapters/lib/plugins/
 /adapters/lib/.run/

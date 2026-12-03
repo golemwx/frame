@@ -33,7 +33,7 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
-            adapters/http/go.sum
+            adapters/web/go.sum
 
       - name: 安装 Task
         uses: arduino/setup-task@v3
@@ -41,7 +41,7 @@ jobs:
           version: '3.54.0'
           repo-token: ${{ github.token }}
 
-      - name: 测试共享模块与 HTTP 模块
+      - name: 测试共享模块与 Web 模块
         run: task check:web
 
       - name: 构建 Web 全部目标平台

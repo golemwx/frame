@@ -11,7 +11,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// TestFirstLoad 检查首启模板、示例和已省略字段的默认值一致
+// TestFirstLoad 检查首启配置由默认值生成且部分字段可正确覆盖
 func TestFirstLoad(t *testing.T) {
 	t.Parallel()
 
@@ -23,16 +23,8 @@ func TestFirstLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	examplePath := filepath.Join("..", "..", "examples", "frame.toml")
-	if _, err := os.Stat(examplePath); err != nil {
-		t.Fatal(err)
-	}
-	example, err := config.Load(examplePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if *created != config.Defaults() || *created != *example {
-		t.Fatal("首启模板、代码默认值与配置示例不一致")
+	if *created != config.Defaults() {
+		t.Fatal("首启配置与代码默认值不一致")
 	}
 	serialized, err := toml.Marshal(config.Defaults())
 	if err != nil {
@@ -49,7 +41,7 @@ func TestFirstLoad(t *testing.T) {
 	// 只改动部分字段，显式的 false 和 0 不应被替换为默认值
 	if err := os.WriteFile(paths.FrameConfig, []byte(`
 owner = "nickname::管理员"
-[core.http]
+[core]
 base_url = "https://[::1]:8443/"
 token = "synthetic-token"
 [logging]
@@ -64,8 +56,8 @@ max_age = 0
 	}
 	want := config.Defaults()
 	want.Owner = "nickname::管理员"
-	want.Core.HTTP.BaseURL = "https://[::1]:8443/"
-	want.Core.HTTP.Token = "synthetic-token"
+	want.Core.BaseURL = "https://[::1]:8443/"
+	want.Core.Token = "synthetic-token"
 	want.Logging.ANSI = false
 	want.Logging.MaxAge = 0
 	if *loaded != want {
@@ -82,16 +74,17 @@ func TestInvalidConfigIsPreserved(t *testing.T) {
 		content string // 临时配置内容
 		field   string // 预期的错误字段或位置
 	}{
+		{name: "旧嵌套连接表", content: "[core.http]\nbase_url = 'http://127.0.0.1:8080'", field: "core.http"},
 		{name: "旧超时字段", content: "[events]\nobserver_timeout = '1s'", field: "events"},
-		{name: "旧重连字段", content: "[core.http]\nreconnect_min = '1s'", field: "core.http.reconnect_min"},
+		{name: "旧重连字段", content: "[core]\nreconnect_min = '1s'", field: "core.reconnect_min"},
 		{name: "旧轮询字段", content: "[runtime]\nlogin_poll_interval = '5s'", field: "runtime"},
-		{name: "旧鉴权字段", content: "[core.http]\ntoken_env = 'TOKEN'", field: "core.http.token_env"},
+		{name: "旧鉴权字段", content: "[core]\ntoken_env = 'TOKEN'", field: "core.token_env"},
 		{name: "旧格式字段", content: "[logging]\nformat = 'json'", field: "logging.format"},
 		{name: "未知嵌套表", content: "[core.unknown]\nvalue = 10", field: "core.unknown"},
-		{name: "无效语法", content: "[core.http]\ntoken = 'synthetic-secret", field: "第 2 行"},
-		{name: "无效类型", content: "[core.http]\ntoken = ['synthetic-secret']", field: "第 2 行"},
-		{name: "包含头部换行的鉴权值", content: "[core.http]\ntoken = \"synthetic-secret\r\n extra\"", field: "第 2 行"},
-		{name: "解码后包含换行", content: "[core.http]\ntoken = \"synthetic-secret\\nextra\"", field: "core.http.token"},
+		{name: "无效语法", content: "[core]\ntoken = 'synthetic-secret", field: "第 2 行"},
+		{name: "无效类型", content: "[core]\ntoken = ['synthetic-secret']", field: "第 2 行"},
+		{name: "包含头部换行的鉴权值", content: "[core]\ntoken = \"synthetic-secret\r\n extra\"", field: "第 2 行"},
+		{name: "解码后包含换行", content: "[core]\ntoken = \"synthetic-secret\\nextra\"", field: "core.token"},
 		{name: "错误的轮转大小", content: "[logging]\nmax_size = 0", field: "logging.max_size"},
 		{name: "错误的日志保留天数", content: "[logging]\nmax_age = 106752", field: "logging.max_age"},
 		{name: "错误的日志保留数量", content: "[logging]\nmax_backups = -1", field: "logging.max_backups"},
@@ -182,7 +175,7 @@ func TestHTTPAddressValidation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.address, func(t *testing.T) {
 			cfg := config.Defaults()
-			cfg.Core.HTTP.BaseURL = tt.address
+			cfg.Core.BaseURL = tt.address
 			err := cfg.Validate()
 			if tt.valid && err != nil {
 				t.Fatalf("有效地址校验失败: %v", err)

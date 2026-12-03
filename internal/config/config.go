@@ -9,11 +9,6 @@ type Config struct {
 
 // CoreConfig 保存 Core 接入参数，不包含 Core 私有配置
 type CoreConfig struct {
-	HTTP HTTPConfig `toml:"http"` // Web 模式使用的 HTTP 连接参数
-}
-
-// HTTPConfig 保存地址与鉴权参数
-type HTTPConfig struct {
 	BaseURL string `toml:"base_url" validate:"http_url"`                            // HTTP 或 HTTPS 服务地址
 	Token   string `toml:"token" validate:"omitempty,printascii,excludesrune=0x20"` // 直接配置的鉴权值
 }
@@ -33,7 +28,7 @@ type LoggingConfig struct {
 // Defaults 返回独立的默认配置，省略的 TOML 字段沿用这些值
 func Defaults() Config {
 	return Config{
-		Core: CoreConfig{HTTP: HTTPConfig{BaseURL: "http://127.0.0.1:8080"}},
+		Core: CoreConfig{BaseURL: "http://127.0.0.1:8080"},
 		Logging: LoggingConfig{
 			Level:      "info",
 			Output:     "both",

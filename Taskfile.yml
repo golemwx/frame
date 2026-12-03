@@ -24,7 +24,7 @@ tasks:
     cmds:
       - go fmt ./...
       - cmd: go fmt ./...
-        dir: adapters/http
+        dir: adapters/web
       - cmd: go fmt ./...
         dir: adapters/embed
   test:shared:
@@ -32,8 +32,8 @@ tasks:
     cmds:
       - go test -mod=readonly ./...
   test:web:
-    desc: 测试 HTTP 接入模块
-    dir: adapters/http
+    desc: 测试 Web 接入模块
+    dir: adapters/web
     cmds:
       - go test -mod=readonly ./...
   test:embed:
@@ -44,7 +44,7 @@ tasks:
     cmds:
       - go test -mod=readonly -tags=h264,hevc ./...
   check:web:
-    desc: 测试公开路径的共享模块和 HTTP 模块
+    desc: 测试公开路径的共享模块和 Web 模块
     deps: [test:shared, test:web]
   check:
     desc: 检查三个模块
@@ -55,7 +55,7 @@ tasks:
       - task: build:target
         vars:
           MODE: web
-          MODULE: http
+          MODULE: web
           TAGS: ''
           GOOS: '{{.GOOS}}'
           GOARCH: '{{.GOARCH}}'
