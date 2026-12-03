@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/golemwx/frame v0.0.0
-	github.com/golemwx/sdk v0.0.0-20261201145955-d240294dd3c6
+	github.com/golemwx/sdk v0.0.0-20261203032748-9e2daabae8e3
 )
 
 require (

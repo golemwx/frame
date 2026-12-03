@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/DeRuina/timberjack v1.4.10
 	github.com/go-playground/validator/v10 v10.30.6
-	github.com/golemwx/sdk v0.0.0-20261201145955-d240294dd3c6
+	github.com/golemwx/sdk v0.0.0-20261203032748-9e2daabae8e3
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/phsym/console-slog v0.3.1
 	golang.org/x/term v0.48.0
@@ -32,5 +32,5 @@ require (
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261201194521-28d205f37f71 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect
 )
