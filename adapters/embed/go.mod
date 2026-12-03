@@ -3,7 +3,7 @@ module github.com/golemwx/frame/adapters/embed
 go 1.27.3
 
 require (
-	github.com/golemwx/core v1.0.1
+	github.com/golemwx/core v1.0.2
 	github.com/golemwx/frame v0.0.0
 	github.com/golemwx/sdk v0.0.0-20261203032748-9e2daabae8e3
 	google.golang.org/protobuf v1.36.12

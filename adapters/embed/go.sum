@@ -39,6 +39,8 @@ github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek
 github.com/golang/protobuf v1.5.4/go.mod h1:lnTiLA8Wa4RWRcIUkrtSVa5nRhsEGBg48fD6rSs7xps=
 github.com/golemwx/core v1.0.1 h1:sza7lcB1aWlZfHKkRJA0u+KqVQlV/Pq49qZjnG6nSZ4=
 github.com/golemwx/core v1.0.1/go.mod h1:bMtFHolhj/dIfIJseHVEHakr2KX+no9VbE3xYdkPT/8=
+github.com/golemwx/core v1.0.2 h1:9tCigN/chwzp2RtdYc7sFukG2pAwfOAI45snvMuNPCA=
+github.com/golemwx/core v1.0.2/go.mod h1:bMtFHolhj/dIfIJseHVEHakr2KX+no9VbE3xYdkPT/8=
 github.com/golemwx/sdk v0.0.0-20261203032748-9e2daabae8e3 h1:XWtfVq1EUyXkJVUtSTg7V6KR8CPdUZSYxrXJ60sloMM=
 github.com/golemwx/sdk v0.0.0-20261203032748-9e2daabae8e3/go.mod h1:5VnRqB40ZDp1/rIGQUTgdT0QKRuziy794M5CeViJfbs=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
