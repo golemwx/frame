@@ -395,11 +395,12 @@ func (service *Service) refreshInfo(ctx context.Context, room string) error {
 	if data.Chatroom != nil {
 		*chatroom = *data.Chatroom
 	}
-	if info.Announcement != nil {
-		chatroom.Announcement = info.Announcement
-	}
-	if chatroom.Owner == nil || chatroom.MemberCount == nil || chatroom.Announcement == nil {
-		return status.Error(codes.FailedPrecondition, "群资料尚不完整，无法安全刷新公告")
+	// 公告以群详情为准；Core 对从未发布公告的群不返回该字段，此时视为确认的空公告，
+	// 与缺失群主或人数不同，不应阻塞资料刷新
+	announcement := util.DerefOr(info.Announcement, "")
+	chatroom.Announcement = &announcement
+	if chatroom.Owner == nil || chatroom.MemberCount == nil {
+		return status.Error(codes.FailedPrecondition, "群资料尚不完整，无法安全刷新")
 	}
 	data.Chatroom = chatroom
 	contact, err := cache.ContactFromCore(data)
