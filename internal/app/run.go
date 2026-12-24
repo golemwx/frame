@@ -23,6 +23,11 @@ import (
 	hostfavorite "github.com/golemwx/frame/internal/host/favorite"
 	hostlabel "github.com/golemwx/frame/internal/host/label"
 	hostmessage "github.com/golemwx/frame/internal/host/message"
+	hostminiapp "github.com/golemwx/frame/internal/host/miniapp"
+	hostmoments "github.com/golemwx/frame/internal/host/moments"
+	hostofficial "github.com/golemwx/frame/internal/host/official"
+	hostpayment "github.com/golemwx/frame/internal/host/payment"
+	hostuser "github.com/golemwx/frame/internal/host/user"
 	"github.com/golemwx/frame/internal/parser"
 	"github.com/golemwx/frame/internal/plugins"
 	"github.com/golemwx/sdk/topic"
@@ -112,7 +117,30 @@ func Run(ctx context.Context, cfg *config.Config, paths config.Paths, dependenci
 	if err != nil {
 		return fmt.Errorf("构造标签宿主: %w", err)
 	}
-	services, err := host.Register(contactService, chatroomService, messageService, cdnService, favoriteService, labelService)
+	miniappService, err := hostminiapp.New(hostminiapp.Dependencies{Core: dependencies.Miniapp, State: state})
+	if err != nil {
+		return fmt.Errorf("构造小程序宿主: %w", err)
+	}
+	momentsService, err := hostmoments.New(hostmoments.Dependencies{Core: dependencies.Moments, State: state})
+	if err != nil {
+		return fmt.Errorf("构造朋友圈宿主: %w", err)
+	}
+	officialService, err := hostofficial.New(hostofficial.Dependencies{Core: dependencies.Official, State: state})
+	if err != nil {
+		return fmt.Errorf("构造公众号宿主: %w", err)
+	}
+	paymentService, err := hostpayment.New(hostpayment.Dependencies{Core: dependencies.Payment, State: state})
+	if err != nil {
+		return fmt.Errorf("构造支付宿主: %w", err)
+	}
+	userService, err := hostuser.New(hostuser.Dependencies{Core: dependencies.User, State: state})
+	if err != nil {
+		return fmt.Errorf("构造用户宿主: %w", err)
+	}
+	services, err := host.Register(
+		contactService, chatroomService, messageService, cdnService, favoriteService, labelService,
+		miniappService, momentsService, officialService, paymentService, userService,
+	)
 	if err != nil {
 		return fmt.Errorf("注册 SDK 宿主服务: %w", err)
 	}
