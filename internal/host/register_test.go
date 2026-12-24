@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"testing"
 
 	sdkcdn "github.com/golemwx/sdk/business/cdn"
@@ -137,6 +138,19 @@ func TestRegister(t *testing.T) {
 		}
 	})
 }
+
+func TestRegisterRejectsCoreProtocolServices(t *testing.T) {
+	_, err := sdkframe.NewServices(coreProtocolService{})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("NewServices(core protocol service) error = %v，期望 InvalidArgument", err)
+	}
+}
+
+type coreProtocolService struct{}
+
+func (coreProtocolService) Login(context.Context) error  { return nil }
+func (coreProtocolService) Sync(context.Context) error   { return nil }
+func (coreProtocolService) Report(context.Context) error { return nil }
 
 type testContact struct {
 	sdkcontact.Ability

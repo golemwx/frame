@@ -23,7 +23,7 @@ func (service *Service) GetQRCode(ctx context.Context, style uint32) (*usertype.
 	if err := checkBase(result.BaseResponse); err != nil {
 		return nil, err
 	}
-	if result.QRCodeBuffer == nil {
+	if result.QRCodeBuffer == nil || len(result.QRCodeBuffer.Data) == 0 {
 		return nil, status.Error(codes.Internal, "Core 当前账号二维码响应缺少图片数据")
 	}
 	return &usertype.QRCodeResult{

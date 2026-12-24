@@ -473,6 +473,17 @@ func TestUserRejectsMalformedResults(t *testing.T) {
 	if _, err := service.GetQRCode(t.Context(), 0); status.Code(err) != codes.Internal {
 		t.Fatalf("GetQRCode(missing buffer) error = %v，期望 Internal", err)
 	}
+	for _, image := range [][]byte{nil, {}} {
+		core.getQRCode = func(context.Context, uint32) (coreport.UserGetQRCodeResult, error) {
+			return coreport.UserGetQRCodeResult{
+				BaseResponse: userBase(0),
+				QRCodeBuffer: &coreport.BufferData{Data: image},
+			}, nil
+		}
+		if _, err := service.GetQRCode(t.Context(), 0); status.Code(err) != codes.Internal {
+			t.Fatalf("GetQRCode(empty image) error = %v，期望 Internal", err)
+		}
+	}
 
 	core.setAlias = func(context.Context, string) (coreport.UserGeneralSetResult, error) {
 		return coreport.UserGeneralSetResult{BaseResponse: userBase(1)}, nil
