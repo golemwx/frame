@@ -15,9 +15,21 @@ type patRequest struct {
 
 // quoteRequest 引用回复参数
 type quoteRequest struct {
-	Receiver string `json:"receiver"` // 接收者
-	Content  string `json:"content"`  // 回复正文
-	ReferID  uint64 `json:"refer_id"` // 被引用消息标识
+	Receiver string         `json:"receiver"` // 接收者
+	Content  string         `json:"content"`  // 回复正文
+	Refer    quoteReference `json:"refer"`    // 被引用原消息元数据
+}
+
+// quoteReference 被引用原消息的协议字段
+type quoteReference struct {
+	Type        int32  `json:"type"`         // 原消息类型
+	NewID       uint64 `json:"new_id"`       // 原消息服务端 ID
+	FromUser    string `json:"from_user"`    // 原消息来源会话或发送账号
+	ChatUser    string `json:"chat_user"`    // 原消息发送者或群成员 ID
+	DisplayName string `json:"display_name"` // 原消息发送者昵称
+	Content     string `json:"content"`      // 原消息内容
+	Source      string `json:"source"`       // 原消息 msgsource
+	CreateTime  uint64 `json:"create_time"`  // 原消息创建时间，单位秒
 }
 
 // appRequest 应用消息发送参数

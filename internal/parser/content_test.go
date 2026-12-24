@@ -130,13 +130,15 @@ func TestHandleMessageParsesApplicationCards(t *testing.T) {
 			subtype: 57,
 			content: `<appmsg><type>57</type><title>回复</title><refermsg>` +
 				`<type>1</type><svrid>9007199254740993</svrid><fromusr>chatroom</fromusr><chatusr>alice</chatusr>` +
-				`<content>原消息</content></refermsg></appmsg>`,
+				`<displayname>群昵称</displayname><content>原消息</content><createtime>1700000000</createtime></refermsg></appmsg>`,
 			code:  4957,
 			topic: topic.MessageQuote,
 			dataCheck: func(t *testing.T, message *messagetype.Message) {
 				quote := message.GetQuote()
 				if quote == nil || quote.GetID() != 9_007_199_254_740_993 || quote.GetContent() != "原消息" ||
-					quote.GetSender().GetUsername() != "alice" || quote.GetText().GetContent() != "原消息" {
+					quote.GetSender().GetUsername() != "chatroom" || quote.GetMember().GetUsername() != "alice" ||
+					quote.GetMember().GetDisplayName() != "群昵称" || quote.GetType().GetCode() != 1 ||
+					quote.GetTimestamp().GetSeconds() != 1700000000 || quote.GetText().GetContent() != "原消息" {
 					t.Fatalf("引用载荷错误: %v", quote)
 				}
 			},
@@ -476,8 +478,11 @@ func TestHandleMessageParsesExtendedCards(t *testing.T) {
 			xml: `<appmsg><type>57</type><title>回复图片</title><refermsg><type>3</type><svrid>123</svrid>` +
 				`<content>&lt;img cdnmidimgurl="quoted-image" length="12"/&gt;</content></refermsg></appmsg>`,
 			check: func(t *testing.T, message *messagetype.Message) {
-				if message.GetQuote().GetImage().GetMedia().GetFileID() != "quoted-image" ||
-					message.GetQuote().GetImage().GetMedia().GetSize() != 12 {
+				quote := message.GetQuote()
+				if quote.GetImage().GetMedia().GetFileID() != "quoted-image" ||
+					quote.GetImage().GetMedia().GetSize() != 12 ||
+					quote.GetType().GetCode() != 3 ||
+					quote.GetContent() != `<img cdnmidimgurl="quoted-image" length="12"/>` {
 					t.Fatalf("引用图片内容未解析: %v", message.GetQuote())
 				}
 			},
@@ -524,8 +529,12 @@ func TestHandleMessageParsesExtendedCards(t *testing.T) {
 				sticker := quote.GetEmoji()
 				if sticker.GetMedia().GetFileID() != "http://emoji.example/file?id=one&format=gif" ||
 					sticker.GetMedia().GetAesKey() != "emoji-key" || sticker.GetMedia().GetMD5() != "emoji-md5" ||
-					sticker.GetExternMD5() != "external-md5" || quote.GetSender().GetUsername() != "wxid_original_sender" ||
-					quote.GetSender().GetNickname() != "Ooops" {
+					sticker.GetExternMD5() != "external-md5" ||
+					quote.GetSender().GetUsername() != "wxid_not_sender" ||
+					quote.GetMember().GetUsername() != "wxid_original_sender" ||
+					quote.GetMember().GetDisplayName() != "Ooops" ||
+					quote.GetTimestamp().GetSeconds() != 1796120357 ||
+					quote.GetType().GetCode() != 47 {
 					t.Fatalf("引用表情媒体或发送者解析错误: %v", quote)
 				}
 			},
@@ -541,7 +550,9 @@ func TestHandleMessageParsesExtendedCards(t *testing.T) {
 				sticker := quote.GetEmoji()
 				if sticker.GetMedia().GetMD5() != "29188ac4b23fc60254c924e1dd858831" ||
 					sticker.GetExternMD5() != "29188ac4b23fc60254c924e1dd858831" ||
-					sticker.GetMedia().GetFileID() != "" || quote.GetSender().GetUsername() != "wxid_original_sender" {
+					sticker.GetMedia().GetFileID() != "" ||
+					quote.GetSender().GetUsername() != "wxid_not_sender" ||
+					quote.GetMember().GetUsername() != "wxid_original_sender" {
 					t.Fatalf("紧凑引用表情标识解析错误: %v", quote)
 				}
 			},

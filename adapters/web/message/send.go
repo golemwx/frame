@@ -31,8 +31,22 @@ func (c *Client) SendPat(ctx context.Context, receiver, pattedUsername string) (
 }
 
 // SendQuote 引用已有消息回复文本
-func (c *Client) SendQuote(ctx context.Context, receiver, content string, referID uint64) (coreport.SendResult, error) {
-	return c.sendJSON(ctx, "/api/message/quote", quoteRequest{receiver, content, referID}, responseApp)
+func (c *Client) SendQuote(ctx context.Context, receiver, content string, refer coreport.QuoteReference) (coreport.SendResult, error) {
+	body := quoteRequest{
+		Receiver: receiver,
+		Content:  content,
+		Refer: quoteReference{
+			Type:        refer.Type,
+			NewID:       refer.NewID,
+			FromUser:    refer.FromUser,
+			ChatUser:    refer.ChatUser,
+			DisplayName: refer.DisplayName,
+			Content:     refer.Content,
+			Source:      refer.Source,
+			CreateTime:  refer.CreateTime,
+		},
+	}
+	return c.sendJSON(ctx, "/api/message/quote", body, responseApp)
 }
 
 // SendApp 发送调用方提供的完整应用 XML

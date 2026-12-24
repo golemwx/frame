@@ -64,6 +64,18 @@ type VoiceTranscribeParams struct {
 	Format int32  // Core 原始语音格式
 }
 
+// QuoteReference 保存文本引用回复所需的原消息协议元数据
+type QuoteReference struct {
+	Type        int32  // 原消息类型
+	NewID       uint64 // 原消息服务端 ID
+	FromUser    string // 原消息来源会话或发送账号
+	ChatUser    string // 原消息发送者或群成员 ID
+	DisplayName string // 原消息发送者昵称
+	Content     string // 原消息内容
+	Source      string // 原消息 msgsource
+	CreateTime  uint64 // 原消息创建时间，单位秒
+}
+
 // DownloadParams 保存 CDN 资源下载参数
 type DownloadParams struct {
 	Type   MediaType // 资源类型
@@ -341,7 +353,7 @@ type Message interface {
 	SendPat(ctx context.Context, receiver, pattedUsername string) (SendResult, error)
 
 	// SendQuote 引用已有服务端消息并回复文本
-	SendQuote(ctx context.Context, receiver, content string, referID uint64) (SendResult, error)
+	SendQuote(ctx context.Context, receiver, content string, refer QuoteReference) (SendResult, error)
 
 	// SendApp 发送应用消息
 	SendApp(ctx context.Context, receiver, xml string, kind int32) (SendResult, error)

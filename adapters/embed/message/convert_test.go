@@ -61,3 +61,19 @@ func TestRecordAndExistingMediaInputs(t *testing.T) {
 		t.Fatal("语音参数丢失")
 	}
 }
+
+// TestToCoreQuoteReference 验证引用元数据全部字段与 uint64 边界原样传给 Core
+func TestToCoreQuoteReference(t *testing.T) {
+	source := coreport.QuoteReference{
+		Type: 49, NewID: math.MaxUint64, FromUser: "room@chatroom", ChatUser: "wxid_member",
+		DisplayName: "昵称", Content: "<msg/>", Source: "<msgsource/>", CreateTime: 2147483647,
+	}
+	got := toCoreQuoteReference(source)
+	want := service.QuoteReference{
+		Type: 49, NewID: math.MaxUint64, FromUser: "room@chatroom", ChatUser: "wxid_member",
+		DisplayName: "昵称", Content: "<msg/>", Source: "<msgsource/>", CreateTime: 2147483647,
+	}
+	if got != want {
+		t.Fatalf("toCoreQuoteReference() = %+v, want %+v", got, want)
+	}
+}

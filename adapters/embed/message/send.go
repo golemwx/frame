@@ -32,8 +32,8 @@ func (adapter *Adapter) SendPat(ctx context.Context, receiver string, pattedUser
 }
 
 // SendQuote 直接调用对应 Core 服务并保留原始结果
-func (adapter *Adapter) SendQuote(ctx context.Context, receiver string, content string, referID uint64) (coreport.SendResult, error) {
-	response, err := service.SendQuote(ctx, receiver, content, referID)
+func (adapter *Adapter) SendQuote(ctx context.Context, receiver string, content string, refer coreport.QuoteReference) (coreport.SendResult, error) {
+	response, err := service.SendQuote(ctx, receiver, content, toCoreQuoteReference(refer))
 	if err != nil {
 		return *new(coreport.SendResult), callError("message.SendQuote", err)
 	}
