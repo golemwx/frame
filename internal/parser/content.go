@@ -13,6 +13,7 @@ import (
 	"github.com/golemwx/frame/internal/coreport"
 	messagebusiness "github.com/golemwx/sdk/business/message"
 	"github.com/golemwx/sdk/topic"
+	chatroomtype "github.com/golemwx/sdk/types/chatroom"
 	contacttype "github.com/golemwx/sdk/types/contact"
 	messagetype "github.com/golemwx/sdk/types/message"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -342,8 +343,14 @@ func appQuote(input *referMessageXML) *messagetype.Message {
 		Content: content,
 		Raw:     content,
 	}
+	if input.FromUser != "" {
+		quote.Sender = &contacttype.Contact{Username: input.FromUser}
+	}
 	if input.ChatUser != "" || input.DisplayName != "" {
-		quote.Sender = &contacttype.Contact{Username: input.ChatUser, Nickname: input.DisplayName}
+		quote.Member = &chatroomtype.Member{
+			Username:    input.ChatUser,
+			DisplayName: input.DisplayName,
+		}
 	}
 	if codeErr == nil {
 		messageInput := coreport.IncomingMessage{Type: int32(code), Content: content}
@@ -363,7 +370,6 @@ func appQuote(input *referMessageXML) *messagetype.Message {
 			quote.Timestamp = timestamp
 		}
 	}
-	formatMessageContent(quote)
 	return quote
 }
 

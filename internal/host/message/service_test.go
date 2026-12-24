@@ -8,11 +8,13 @@ import (
 
 	"github.com/golemwx/frame/internal/coreport"
 	sdkmessage "github.com/golemwx/sdk/business/message"
+	chatroomtype "github.com/golemwx/sdk/types/chatroom"
 	contacttype "github.com/golemwx/sdk/types/contact"
 	eventtype "github.com/golemwx/sdk/types/event"
 	messagetype "github.com/golemwx/sdk/types/message"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // TestNew 验证构造参数与 SDK 能力实现
@@ -74,11 +76,15 @@ func TestSendMapsTextAndReceipt(t *testing.T) {
 	}
 }
 
-// TestSendMapsQuoteTextAndReceipt 验证引用正文从文本载荷映射且保留引用 ID
+// TestSendMapsQuoteTextAndReceipt 验证引用正文从文本载荷映射且转换完整引用元数据
 func TestSendMapsQuoteTextAndReceipt(t *testing.T) {
-	core := &messageCore{quote: func(_ context.Context, receiver, content string, referID uint64) (coreport.SendResult, error) {
-		if receiver != "room@chatroom" || content != "引用回复正文" || referID != 82 {
-			t.Fatalf("SendQuote args = (%q, %q, %d)", receiver, content, referID)
+	core := &messageCore{quote: func(_ context.Context, receiver, content string, refer coreport.QuoteReference) (coreport.SendResult, error) {
+		want := coreport.QuoteReference{
+			Type: 1, NewID: 82, FromUser: "wxid_from", ChatUser: "wxid_member",
+			DisplayName: "群昵称", Content: "原消息", CreateTime: 1700000000,
+		}
+		if receiver != "room@chatroom" || content != "引用回复正文" || refer != want {
+			t.Fatalf("SendQuote args = (%q, %q, %+v)", receiver, content, refer)
 		}
 		return successfulSend(coreport.SendReceipt{Receiver: receiver, ID: uint64Pointer(9)}), nil
 	}}
@@ -87,8 +93,13 @@ func TestSendMapsQuoteTextAndReceipt(t *testing.T) {
 		Type:      &messagetype.Type{Code: 4957, Direction: messagetype.DirectionMutual},
 		Direction: messagetype.DirectionOutbound,
 		Receiver:  &contacttype.Contact{Username: "room@chatroom"},
-		Quote:     &messagetype.Message{ID: 82},
-		Data:      &messagetype.Message_Text{Text: &messagetype.Text{Content: "引用回复正文"}},
+		Quote: &messagetype.Message{
+			ID: 82, Type: &messagetype.Type{Code: 1}, Content: "原消息",
+			Sender:    &contacttype.Contact{Username: "wxid_from", Nickname: "发送者昵称"},
+			Member:    &chatroomtype.Member{Username: "wxid_member", DisplayName: "群昵称"},
+			Timestamp: &timestamppb.Timestamp{Seconds: 1700000000},
+		},
+		Data: &messagetype.Message_Text{Text: &messagetype.Text{Content: "引用回复正文"}},
 	})
 	if err != nil {
 		t.Fatalf("Send(quote) error = %v", err)
@@ -220,7 +231,7 @@ type messageCore struct {
 	// 文本发送回调
 	text func(context.Context, string, string, string) (coreport.SendResult, error)
 	// 引用消息发送回调
-	quote func(context.Context, string, string, uint64) (coreport.SendResult, error)
+	quote func(context.Context, string, string, coreport.QuoteReference) (coreport.SendResult, error)
 	// 图片发送回调
 	image func(context.Context, string, coreport.ImageInfo) (coreport.SendResult, error)
 	// 视频发送回调
@@ -243,8 +254,8 @@ func (core *messageCore) SendText(ctx context.Context, receiver, content, remind
 }
 
 // SendQuote 执行测试引用消息发送回调
-func (core *messageCore) SendQuote(ctx context.Context, receiver, content string, referID uint64) (coreport.SendResult, error) {
-	return core.quote(ctx, receiver, content, referID)
+func (core *messageCore) SendQuote(ctx context.Context, receiver, content string, refer coreport.QuoteReference) (coreport.SendResult, error) {
+	return core.quote(ctx, receiver, content, refer)
 }
 
 // ForwardCDNImage 执行测试图片资源发送回调

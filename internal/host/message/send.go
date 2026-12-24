@@ -81,7 +81,7 @@ func (service *Service) send(ctx context.Context, receiver string, input *messag
 			return coreport.SendResult{}, invalidPayload()
 		}
 		if quote != nil || code == 4957 {
-			return service.core.SendQuote(ctx, receiver, data.Text.GetContent(), quote.GetID())
+			return service.core.SendQuote(ctx, receiver, data.Text.GetContent(), quoteReference(quote))
 		}
 		return service.core.SendText(ctx, receiver, data.Text.GetContent(), strings.Join(data.Text.GetReminds(), ","))
 	case *messagetype.Message_Image:
@@ -235,6 +235,31 @@ func (service *Service) send(ctx context.Context, receiver string, input *messag
 // invalidPayload 返回消息类型与载荷不匹配的错误
 func invalidPayload() error {
 	return status.Error(codes.InvalidArgument, "消息类型与内容载荷不匹配")
+}
+
+// quoteReference 按既定字段映射转换引用元数据，缺失字段保持零值交给 Core 校验
+func quoteReference(quote *messagetype.Message) coreport.QuoteReference {
+	if quote == nil {
+		return coreport.QuoteReference{}
+	}
+	refer := coreport.QuoteReference{
+		Type:     quote.GetType().GetCode(),
+		NewID:    quote.GetID(),
+		FromUser: quote.GetSender().GetUsername(),
+		Content:  quote.GetContent(),
+	}
+	refer.ChatUser = quote.GetMember().GetUsername()
+	if refer.ChatUser == "" {
+		refer.ChatUser = quote.GetSender().GetUsername()
+	}
+	refer.DisplayName = quote.GetMember().GetDisplayName()
+	if refer.DisplayName == "" {
+		refer.DisplayName = quote.GetSender().GetNickname()
+	}
+	if timestamp := quote.GetTimestamp(); timestamp != nil && timestamp.GetSeconds() > 0 {
+		refer.CreateTime = uint64(timestamp.GetSeconds())
+	}
+	return refer
 }
 
 // imageInfo 转换图片正文与独立缩略图引用

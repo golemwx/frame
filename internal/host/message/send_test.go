@@ -12,14 +12,26 @@ import (
 
 	"github.com/golemwx/frame/internal/coreport"
 	"github.com/golemwx/sdk/topic"
+	chatroomtype "github.com/golemwx/sdk/types/chatroom"
 	contacttype "github.com/golemwx/sdk/types/contact"
 	messagetype "github.com/golemwx/sdk/types/message"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // TestSendMapsTextReference 验证省略类型、独立引用与消息自身 ID 的映射
 func TestSendMapsTextReference(t *testing.T) {
+	quote := &messagetype.Message{
+		ID: math.MaxUint64, Type: &messagetype.Type{Code: 1}, Content: "原消息",
+		Sender:    &contacttype.Contact{Username: "wxid_from", Nickname: "发送者昵称"},
+		Member:    &chatroomtype.Member{Username: "wxid_member", DisplayName: "群昵称"},
+		Timestamp: &timestamppb.Timestamp{Seconds: 1700000000},
+	}
+	wantRefer := coreport.QuoteReference{
+		Type: 1, NewID: math.MaxUint64, FromUser: "wxid_from", ChatUser: "wxid_member",
+		DisplayName: "群昵称", Content: "原消息", CreateTime: 1700000000,
+	}
 	for _, test := range []struct {
 		name     string               // 用例名称
 		typeInfo *messagetype.Type    // 调用方明确提供的类型
@@ -27,9 +39,9 @@ func TestSendMapsTextReference(t *testing.T) {
 		topic    string               // 规范出站主题
 	}{
 		{name: "省略类型的文本", topic: topic.MessageText},
-		{name: "省略类型的引用", quote: &messagetype.Message{ID: math.MaxUint64}, topic: topic.MessageQuote},
-		{name: "显式文本加引用", typeInfo: &messagetype.Type{Code: 1}, quote: &messagetype.Message{ID: math.MaxUint64}, topic: topic.MessageQuote},
-		{name: "显式引用类型", typeInfo: &messagetype.Type{Code: 4957}, quote: &messagetype.Message{ID: math.MaxUint64}, topic: topic.MessageQuote},
+		{name: "省略类型的引用", quote: quote, topic: topic.MessageQuote},
+		{name: "显式文本加引用", typeInfo: &messagetype.Type{Code: 1}, quote: quote, topic: topic.MessageQuote},
+		{name: "显式引用类型", typeInfo: &messagetype.Type{Code: 4957}, quote: quote, topic: topic.MessageQuote},
 		{name: "显式 HTML", typeInfo: &messagetype.Type{Code: 2}, topic: topic.MessageHTML},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -42,10 +54,10 @@ func TestSendMapsTextReference(t *testing.T) {
 					}
 					return successfulSend(coreport.SendReceipt{Receiver: receiver, ID: uint64Pointer(9)}), nil
 				},
-				quote: func(_ context.Context, receiver, content string, referID uint64) (coreport.SendResult, error) {
+				quote: func(_ context.Context, receiver, content string, refer coreport.QuoteReference) (coreport.SendResult, error) {
 					quoteCalls++
-					if test.quote == nil || receiver != "alice" || content != "reply" || referID != math.MaxUint64 {
-						t.Fatalf("SendQuote args = (%q, %q, %d)", receiver, content, referID)
+					if test.quote == nil || receiver != "alice" || content != "reply" || refer != wantRefer {
+						t.Fatalf("SendQuote args = (%q, %q, %+v)", receiver, content, refer)
 					}
 					return successfulSend(coreport.SendReceipt{Receiver: receiver, ID: uint64Pointer(9)}), nil
 				},
@@ -67,6 +79,51 @@ func TestSendMapsTextReference(t *testing.T) {
 			}
 			if input.GetID() != 123 || input.GetType() != test.typeInfo {
 				t.Fatalf("Send() changed input: %v", input)
+			}
+		})
+	}
+}
+
+// TestSendMapsQuoteReferenceFallbacks 验证引用缺少成员资料时按既定字段回退且不猜当前会话
+func TestSendMapsQuoteReferenceFallbacks(t *testing.T) {
+	for _, test := range []struct {
+		name  string                  // 用例名称
+		quote *messagetype.Message    // 调用方提供的引用目标
+		want  coreport.QuoteReference // 应交给 Core 的引用元数据
+	}{
+		{
+			name: "成员缺失回退发送者",
+			quote: &messagetype.Message{
+				ID: 3, Type: &messagetype.Type{Code: 1}, Content: "原消息",
+				Sender: &contacttype.Contact{Username: "wxid_sender", Nickname: "发送者"},
+			},
+			want: coreport.QuoteReference{
+				Type: 1, NewID: 3, FromUser: "wxid_sender", ChatUser: "wxid_sender",
+				DisplayName: "发送者", Content: "原消息",
+			},
+		},
+		{
+			name:  "缺少字段保持零值",
+			quote: &messagetype.Message{ID: 4},
+			want:  coreport.QuoteReference{NewID: 4},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			core := &messageCore{quote: func(_ context.Context, receiver, _ string, refer coreport.QuoteReference) (coreport.SendResult, error) {
+				calls++
+				if receiver != "alice" || refer != test.want {
+					t.Fatalf("SendQuote args = (%q, %+v), want %+v", receiver, refer, test.want)
+				}
+				return coreport.SendResult{}, status.Error(codes.InvalidArgument, "Core rejected quote")
+			}}
+			service := newMessageService(t, core, true)
+			_, err := service.Send(t.Context(), &messagetype.Message{
+				Receiver: &contacttype.Contact{Username: "alice"}, Quote: test.quote,
+				Data: &messagetype.Message_Text{Text: &messagetype.Text{Content: "reply"}},
+			})
+			if status.Code(err) != codes.InvalidArgument || calls != 1 {
+				t.Fatalf("Send(quote) error=%v calls=%d", err, calls)
 			}
 		})
 	}
@@ -153,10 +210,10 @@ func TestSendDelegatesInvalidReference(t *testing.T) {
 			test.msg.Receiver = &contacttype.Contact{Username: "alice"}
 			calls := 0
 			core := &messageCore{
-				quote: func(_ context.Context, receiver, _ string, referID uint64) (coreport.SendResult, error) {
+				quote: func(_ context.Context, receiver, _ string, refer coreport.QuoteReference) (coreport.SendResult, error) {
 					calls++
-					if receiver != "alice" || referID != 0 {
-						t.Fatalf("SendQuote args = (%q, %d), want zero reference", receiver, referID)
+					if receiver != "alice" || refer != (coreport.QuoteReference{}) {
+						t.Fatalf("SendQuote args = (%q, %+v), want zero reference", receiver, refer)
 					}
 					return coreport.SendResult{}, status.Error(codes.InvalidArgument, "Core rejected quote ID")
 				},

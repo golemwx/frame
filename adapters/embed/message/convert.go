@@ -449,6 +449,20 @@ func toCoreTranscribeVoiceParams(source *coreport.VoiceTranscribeParams) *servic
 	}
 }
 
+// toCoreQuoteReference 转换引用原消息元数据
+func toCoreQuoteReference(source coreport.QuoteReference) service.QuoteReference {
+	return service.QuoteReference{
+		Type:        source.Type,
+		NewID:       source.NewID,
+		FromUser:    source.FromUser,
+		ChatUser:    source.ChatUser,
+		DisplayName: source.DisplayName,
+		Content:     source.Content,
+		Source:      source.Source,
+		CreateTime:  source.CreateTime,
+	}
+}
+
 // toCoreVideoInfo 转换原始字段并保留指针存在性
 func toCoreVideoInfo(source *coreport.VideoInfo) *service.VideoInfo {
 	if source == nil {

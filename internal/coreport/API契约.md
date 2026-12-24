@@ -167,6 +167,7 @@ Embed 资源 GET 不设置 Core Bearer、Core Cookie 或 Core 请求头，也不
 | RevokeResult | `Introduction *string`、`SystemWording *string`、`Result OperationResult` |
 | VoiceDownloadParams | `ID uint64`、`NewID uint64`、`Size uint32` |
 | VoiceTranscribeParams | `ID uint32`、`NewID uint64`、`Size uint32`、`Format int32` |
+| QuoteReference | `Type int32`、`NewID uint64`、`FromUser string`、`ChatUser string`、`DisplayName string`、`Content string`、`Source string`、`CreateTime uint64` |
 | DownloadParams | `Type MediaType`、`FileID string`、`AESKey string`、`Size uint64`、`Name string` |
 | MediaType | Frame string 枚举 `MediaImage="image"`、`MediaVideo="video"`、`MediaVideoCover="video_cover"`、`MediaFile="file"` |
 | MediaResult | `FileID *string`、`URL *string`、`FileKey *string`、`AESKey *string`、`Size *uint64`、`MD5 *string`、`Head256MD5 *string`、`Format *string`、`NewMD5 *string`、`VideoFileID *string`、`EncryptVersion *int32`、`Width *uint32`、`Height *uint32`、`Duration *float64`、`Thumb *MediaThumbnail`、`NewMessageID *uint64`、`CreateTime *int64`、`HitMD5 *bool`、`FileType *uint32` |
@@ -182,7 +183,7 @@ type Message interface {
     SendVoice(ctx context.Context, receiver string, source UploadSource, duration, format int32) (SendResult, error)
     SendVideo(ctx context.Context, receiver string, source VideoSource, duration uint32, referID uint64) (SendResult, error)
     SendPat(ctx context.Context, receiver, pattedUsername string) (SendResult, error)
-    SendQuote(ctx context.Context, receiver, content string, referID uint64) (SendResult, error)
+    SendQuote(ctx context.Context, receiver, content string, refer QuoteReference) (SendResult, error)
     SendApp(ctx context.Context, receiver, xml string, kind int32) (SendResult, error)
     SendRecord(ctx context.Context, receiver string, params Record) (SendResult, error)
     SendNote(ctx context.Context, receiver string, params Note) (SendResult, error)
@@ -266,7 +267,7 @@ emoji 仅 MD5 的入口 Reader/URL 可以都无；其他需源的入口要求 Re
 
 `StringValue`、`UInt32Value`、`UInt64Value` 的外层指针区分 wrapper 缺失和空外壳，内部 Value 按 protobuf wrapper 的非 optional 语义保存。`BufferData{Size,Data}` 和 `TextBufferData{Size,Value}` 是两种独立结构，不用同一字节字段代替。仅 byte 来源继续使用 `[]byte`；工具、成员、授权范围、设备等对象均使用具体结构
 
-视频原始消息 ID 在 `UploadVideoData.ID *int64` 中保留；负值不能填入无符号的 SendReceipt.ID。没有消息时间的来源保持缺失。SendText 对应 HTTP 的文本操作，Embed 调用 Core 的 typ 固定为 1；拍一拍和引用回复分别使用新方法。SendEmoji/SendImage/SendVideo 的 referID 与 Core 当前参数一一对齐，零表示不引用；SendQuote 要求引用已有服务端 ID，参数校验由调用域按 Core 行为执行
+视频原始消息 ID 在 `UploadVideoData.ID *int64` 中保留；负值不能填入无符号的 SendReceipt.ID。没有消息时间的来源保持缺失。SendText 对应 HTTP 的文本操作，Embed 调用 Core 的 typ 固定为 1；拍一拍和引用回复分别使用新方法。SendEmoji/SendImage/SendVideo 的 referID 与 Core 当前参数一一对齐，零表示不引用；SendQuote 原样接收 `QuoteReference{Type,NewID,FromUser,ChatUser,DisplayName,Content,Source,CreateTime}`，字段缺失保持零值，由 Core 按当前会话来源校验，未知或缺失字段不得从当前账号或接收者猜出
 
 ### 其余七域的固定结果名
 

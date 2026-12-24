@@ -60,8 +60,11 @@ func TestSendJSON(t *testing.T) {
 			return c.SendText(context.Background(), "r", " <>&\n正文 ", "u,v")
 		}, func(r coreport.SendResult) bool { return r.Text != nil }},
 		{"拍一拍", "pat", `{"receiver":"r","patted_username":"p"}`, `{"id":18446744073709551615}`, func(c *Client) (coreport.SendResult, error) { return c.SendPat(context.Background(), "r", "p") }, func(r coreport.SendResult) bool { return r.Pat != nil }},
-		{"引用", "quote", `{"receiver":"r","content":"reply","refer_id":18446744073709551615}`, `{"new_id":18446744073709551615}`, func(c *Client) (coreport.SendResult, error) {
-			return c.SendQuote(context.Background(), "r", "reply", math.MaxUint64)
+		{"引用", "quote", `{"receiver":"r","content":"reply","refer":{"type":1,"new_id":18446744073709551615,"from_user":"wxid_from","chat_user":"wxid_member","display_name":"昵称","content":"原消息","source":"","create_time":1700000000}}`, `{"new_id":18446744073709551615}`, func(c *Client) (coreport.SendResult, error) {
+			return c.SendQuote(context.Background(), "r", "reply", coreport.QuoteReference{
+				Type: 1, NewID: math.MaxUint64, FromUser: "wxid_from", ChatUser: "wxid_member",
+				DisplayName: "昵称", Content: "原消息", CreateTime: 1700000000,
+			})
 		}, func(r coreport.SendResult) bool { return r.App != nil }},
 		{"应用", "app", `{"receiver":"r","xml":"<msg>&原文</msg>","type":-3}`, `{}`, func(c *Client) (coreport.SendResult, error) {
 			return c.SendApp(context.Background(), "r", "<msg>&原文</msg>", -3)
